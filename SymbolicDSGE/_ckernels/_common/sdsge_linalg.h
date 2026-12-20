@@ -27,6 +27,10 @@ void sdsge_matmul(const f64 *A, const f64 *B, f64 *out, i64 n, i64 p, i64 m);
 void sdsge_matmul_plus_c(const f64 *A, const f64 *B, const f64 *C, f64 *out,
                          i64 n, i64 p, i64 m);
 
+/* out(n,m) += alpha * A(n,p) @ B(p,m) */
+void sdsge_matmul_acc(const f64 *SDSGE_RESTRICT A, const f64 *SDSGE_RESTRICT B,
+                      f64 alpha, f64 *SDSGE_RESTRICT out, i64 n, i64 p, i64 m);
+
 /* out(p,m) := A(n,p)^T @ B(n,m). `out` must not alias A or B; A and B may
  * overlap each other (e.g. lagged views of one buffer). */
 void sdsge_matmul_atb(const f64 *A, const f64 *B, f64 *out, i64 n, i64 p,
@@ -43,6 +47,10 @@ void sdsge_matmul_abt_plus_c(const f64 *A, const f64 *B, const f64 *C, f64 *out,
 /* out(n,m) += alpha * A(n,p) @ B(m,p)^T */
 void sdsge_matmul_abt_acc(const f64 *A, const f64 *B, f64 alpha, f64 *out,
                           i64 n, i64 p, i64 m);
+/* out(p,m) += alpha * A(n,p)^T @ B(n,m) */
+void sdsge_matmul_atb_acc(const f64 *SDSGE_RESTRICT A,
+                          const f64 *SDSGE_RESTRICT B, f64 alpha,
+                          f64 *SDSGE_RESTRICT out, i64 n, i64 p, i64 m);
 
 /* out(n) := A(n,m) @ x(m) */
 void sdsge_matvec(const f64 *A, const f64 *x, f64 *out, i64 n, i64 m);
@@ -83,8 +91,8 @@ int sdsge_chol_upper(const f64 *S, f64 jitter, f64 *U, i64 n);
  * may alias b. */
 void sdsge_forward_subst(const f64 *L, const f64 *b, f64 *out, i64 n);
 
-/* Solve L^T x = b using lower-triangular L(n,n); writes x into out(n). out may
- * alias b. */
+/* Solve L^T x = b using lower-triangular L(n,n); writes x into out(n). out
+ * may alias b. */
 void sdsge_backward_subst_chol_t(const f64 *L, const f64 *b, f64 *out, i64 n);
 
 /* out(n,m) := B(n,m) @ L(m,m)^-T for lower-triangular L. out may alias B. */
@@ -101,7 +109,8 @@ void sdsge_trsm_left_lower(const f64 *L, const f64 *B, f64 *out, i64 m, i64 n);
  * mirrored. out must not alias P or W. */
 void sdsge_syrk_downdate(const f64 *P, const f64 *W, f64 *out, i64 n, i64 m);
 
-/* ---- Gram-matrix / normal-equation helpers (regression, diagnostics) ---- */
+/* ---- Gram-matrix / normal-equation helpers (regression, diagnostics) ----
+ */
 
 /* G(p,p) := X(n,p)^T X(n,p). Lower triangle accumulated row-by-row (matching
  * the numba xtx_xty summation order), then mirrored to full symmetric. */
@@ -125,8 +134,9 @@ int sdsge_chol_inv(const f64 *G, f64 *Pinv, f64 *scratch_L, i64 p);
 /* Sort n doubles ascending, in place (libc qsort). */
 void sdsge_sort_f64(f64 *arr, i64 n);
 
-/* Median of n doubles; sorts arr IN PLACE (destroys order). Even n averages the
- * two central order statistics (matches numpy.median). Returns NaN for n <= 0.
+/* Median of n doubles; sorts arr IN PLACE (destroys order). Even n averages
+ * the two central order statistics (matches numpy.median). Returns NaN for n
+ * <= 0.
  */
 f64 sdsge_median_f64(f64 *arr, i64 n);
 
@@ -138,7 +148,7 @@ void sdsge_lu_solve(const f64 *SDSGE_RESTRICT LU, const i64 *SDSGE_RESTRICT piv,
                     const f64 *SDSGE_RESTRICT B, f64 *SDSGE_RESTRICT X,
                     const i64 n, const i64 m);
 
-/* Status codes are SDSGE_LU_* and SDSGE_NOT_PD from sdsge_common.h, shared with
- * the complex factorization. */
+/* Status codes are SDSGE_LU_* and SDSGE_NOT_PD from sdsge_common.h, shared
+ * with the complex factorization. */
 
 #endif /* SDSGE_LINALG_H */

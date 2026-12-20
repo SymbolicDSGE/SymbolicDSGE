@@ -126,6 +126,25 @@ void sdsge_matmul_plus_c(const f64 *SDSGE_RESTRICT A,
   }
 }
 
+void sdsge_matmul_acc(const f64 *SDSGE_RESTRICT A, const f64 *SDSGE_RESTRICT B,
+                      f64 alpha, f64 *SDSGE_RESTRICT out, i64 n, i64 p, i64 m) {
+  if (n * p * m >= SDSGE_BLAS_GEMM_NN_WORK) {
+    sdsgeob_cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, (blasint)n,
+                        (blasint)m, (blasint)p, alpha, A, (blasint)p, B,
+                        (blasint)m, 1.0, out, (blasint)m);
+    return;
+  }
+  for (i64 i = 0; i < n; ++i) {
+    const f64 *Ai = A + i * p;
+    for (i64 j = 0; j < m; ++j) {
+      f64 s = 0.0;
+      for (i64 k = 0; k < p; ++k)
+        s += Ai[k] * B[k * m + j];
+      out[i * m + j] += alpha * s;
+    }
+  }
+}
+
 void sdsge_matmul_atb(const f64 *SDSGE_RESTRICT A, const f64 *SDSGE_RESTRICT B,
                       f64 *SDSGE_RESTRICT out, i64 n, i64 p, i64 m) {
   if (n * p * m >= SDSGE_BLAS_GEMM_TRANS_WORK) {
@@ -206,6 +225,26 @@ void sdsge_matmul_abt_acc(const f64 *SDSGE_RESTRICT A,
       for (i64 k = 0; k < p; ++k)
         s += Ai[k] * Bj[k];
       out[i * m + j] += alpha * s;
+    }
+  }
+}
+
+void sdsge_matmul_atb_acc(const f64 *SDSGE_RESTRICT A,
+                          const f64 *SDSGE_RESTRICT B, f64 alpha,
+                          f64 *SDSGE_RESTRICT out, i64 n, i64 p, i64 m) {
+  if (n * p * m >= SDSGE_BLAS_GEMM_TRANS_WORK) {
+    sdsgeob_cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, (blasint)p,
+                        (blasint)m, (blasint)n, alpha, A, (blasint)p, B,
+                        (blasint)m, 1.0, out, (blasint)m);
+    return;
+  }
+  for (i64 i = 0; i < n; ++i) {
+    const f64 *Ai = A + i * p;
+    const f64 *Bi = B + i * m;
+    for (i64 k = 0; k < p; ++k) {
+      const f64 aik = alpha * Ai[k];
+      for (i64 l = 0; l < m; ++l)
+        out[k * m + l] += aik * Bi[l];
     }
   }
 }
