@@ -151,7 +151,8 @@ int kf_forward(const kf_inputs *in, f64 *SDSGE_RESTRICT arena,
 
 static arena_size kf_smooth_loop_arena(const i64 n, const i64 m, const i64 k) {
   const arena_size fwd_arena = kf_arena_size(n, m, k);
-  const arena_size smooth_arena = make_sizer(5 * n * n + 2 * n + m + n * k, 0);
+  const arena_size smooth_arena =
+      make_sizer(4 * n * n + n * m + 2 * n + m + n * k, 0);
   return sdsge_max_arena(fwd_arena, smooth_arena);
 }
 arena_size kf_smooth_arena_size(const i64 n, const i64 m, const i64 k,
@@ -181,9 +182,9 @@ int kf_smooth(const kf_inputs *in, f64 *SDSGE_RESTRICT arena,
   f64 *QBt = g + m;
   f64 *N_cur = QBt + k * n;
   f64 *N_next = N_cur + n * n;
-  f64 *KC_Lt = N_next + n * n;
-  f64 *I_minus_KC = KC_Lt + n * n;
-  f64 *tmp_nn = I_minus_KC + n * n;
+  f64 *Lt = N_next + n * n;
+  f64 *AW = Lt + n * n;
+  f64 *tmp_nn = AW + n * m;
 
   memset(r, 0, (size_t)n * sizeof(f64));
   memset(N_cur, 0, (size_t)(n * n) * sizeof(f64));
@@ -204,16 +205,13 @@ int kf_smooth(const kf_inputs *in, f64 *SDSGE_RESTRICT arena,
     const f64 *Pt = out->fwd_out->P_pred + t * n * n;
     f64 *Vt = out->P_smooth + t * n * n;
 
-    sdsge_matmul(Wt, Gt, KC_Lt, n, m, n);
-    kf_identity_minus(KC_Lt, I_minus_KC, n);
-    sdsge_matmul(in->A, I_minus_KC, KC_Lt, n, n, n);
+    sdsge_matmul(in->A, Wt, AW, n, n, m);
+    memcpy(Lt, in->A, (size_t)(n * n) * sizeof(f64));
+    sdsge_matmul_acc(AW, Gt, -1.0, Lt, n, m, n);
 
-    sdsge_matmul(N_cur, KC_Lt, tmp_nn, n, n, n);
-    sdsge_matmul_atb(KC_Lt, tmp_nn, N_next, n, n, n);
-    sdsge_matmul_atb(Gt, Gt, tmp_nn, m, n, n);
-    for (i64 i = 0; i < n * n; ++i) {
-      N_next[i] += tmp_nn[i];
-    }
+    sdsge_matmul(N_cur, Lt, tmp_nn, n, n, n);
+    sdsge_matmul_atb(Lt, tmp_nn, N_next, n, n, n);
+    sdsge_matmul_atb_acc(Gt, Gt, 1.0, N_next, m, n, n);
 
     sdsge_matmul(Pt, N_next, tmp_nn, n, n, n);
     sdsge_matmul(tmp_nn, Pt, Vt, n, n, n);

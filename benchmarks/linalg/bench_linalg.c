@@ -170,6 +170,12 @@ static f64 k_matmul_plus_c(bench *b, f64 *t) {
   return checksum(b->w, n * n);
 }
 
+static f64 k_matmul_acc(bench *b, f64 *t) {
+  const i64 n = b->n;
+  TIME_IT(t, sdsge_matmul_acc(b->A, b->B, 1.0, b->w, n, n, n));
+  return checksum(b->w, n * n);
+}
+
 static f64 k_matmul_atb(bench *b, f64 *t) {
   const i64 n = b->n;
   TIME_IT(t, sdsge_matmul_atb(b->A, b->B, b->w, n, n, n));
@@ -328,11 +334,13 @@ typedef struct {
 static const kernel KERNELS[] = {
     {"matmul", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul},
     {"matmul_plus_c", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul_plus_c},
+    {"matmul_acc", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul_acc},
     {"matmul_atb", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_atb},
     {"matmul_abt", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt},
     {"matmul_abt_plus_c", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_plus_c},
     {"matmul_abt_acc", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_acc},
-    {"trsm_right_lower_t", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK", k_trsm_right_lower_t},
+    {"trsm_right_lower_t", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK",
+     k_trsm_right_lower_t},
     {"trsm_right_lower", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK", k_trsm_right_lower},
     {"trsm_left_lower", 3, "SDSGE_BLAS_TRSM_LEFT_WORK", k_trsm_left_lower},
     {"syrk_downdate", 3, "SDSGE_BLAS_SYRK_WORK", k_syrk_downdate},
@@ -385,11 +393,16 @@ static f64 p_matmul_abt(panel *q, f64 *t) {
   return checksum(q->w, q->rows * q->cols);
 }
 
+static f64 p_matmul_acc(panel *q, f64 *t) {
+  TIME_IT(t,
+          sdsge_matmul_acc(q->A, q->B, 1.0, q->w, q->rows, q->inner, q->cols));
+  return checksum(q->w, q->rows * q->cols);
+}
+
 static f64 p_matmul_abt_acc(panel *q, f64 *t) {
   const size_t nw = (size_t)(q->rows * q->cols) * sizeof(f64);
-  TIME_IT(t, memcpy(q->w, q->C, nw);
-          sdsge_matmul_abt_acc(q->A, q->B, -1.0, q->w, q->rows, q->inner,
-                               q->cols));
+  TIME_IT(t, memcpy(q->w, q->C, nw); sdsge_matmul_abt_acc(
+              q->A, q->B, -1.0, q->w, q->rows, q->inner, q->cols));
   return checksum(q->w, q->rows * q->cols);
 }
 
@@ -408,7 +421,7 @@ static const panel_kernel PANEL_KERNELS[] = {
 
 /* Every integer through 10, then about 1.25x: order-3 work steps stay near 2x
  * and odd sizes sample the remainder handling that powers of two skip. */
-static const i64 SIZES[] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 13,
+static const i64 SIZES[] = {1,  2,  3,  4,  5,  6,  7,  8,  9,   10, 13,
                             16, 20, 25, 32, 40, 50, 64, 80, 100, 128};
 static const i64 PANEL_ROWS[] = {200, 1000};
 static const i64 PANEL_INNER[] = {1, 2, 3, 5, 8};
@@ -495,9 +508,8 @@ int main(int argc, char **argv) {
   int picked[N_KERNELS] = {0};
   for (size_t j = 0; j < n_names; ++j) {
     size_t k = 0;
-    while (k < n_avail &&
-           strcmp(names[j], panel_mode ? PANEL_KERNELS[k].name
-                                       : KERNELS[k].name) != 0)
+    while (k < n_avail && strcmp(names[j], panel_mode ? PANEL_KERNELS[k].name
+                                                      : KERNELS[k].name) != 0)
       ++k;
     if (k == n_avail) {
       fprintf(stderr, "unknown %s kernel: %s\n",
