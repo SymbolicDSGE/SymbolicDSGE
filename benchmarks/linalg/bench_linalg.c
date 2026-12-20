@@ -172,7 +172,9 @@ static f64 k_matmul_plus_c(bench *b, f64 *t) {
 
 static f64 k_matmul_acc(bench *b, f64 *t) {
   const i64 n = b->n;
-  TIME_IT(t, sdsge_matmul_acc(b->A, b->B, 1.0, b->w, n, n, n));
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(b->w, b->C, nn);
+          sdsge_matmul_acc(b->A, b->B, 1.0, b->w, n, n, n));
   return checksum(b->w, n * n);
 }
 
@@ -196,6 +198,14 @@ static f64 k_matmul_abt_plus_c(bench *b, f64 *t) {
 
 /* The accumulating and in-place kernels restore their operand each call, so
  * every rep and every build computes the same thing. */
+static f64 k_matmul_atb_acc(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(b->w, b->C, nn);
+          sdsge_matmul_atb_acc(b->A, b->B, -1.0, b->w, n, n, n));
+  return checksum(b->w, n * n);
+}
+
 static f64 k_matmul_abt_acc(bench *b, f64 *t) {
   const i64 n = b->n;
   const size_t nn = (size_t)(n * n) * sizeof(f64);
@@ -374,6 +384,7 @@ static const kernel KERNELS[] = {
     {"matmul_atb", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_atb},
     {"matmul_abt", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt},
     {"matmul_abt_plus_c", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_plus_c},
+    {"matmul_atb_acc", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_atb_acc},
     {"matmul_abt_acc", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_acc},
     {"trsm_right_lower_t", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK",
      k_trsm_right_lower_t},

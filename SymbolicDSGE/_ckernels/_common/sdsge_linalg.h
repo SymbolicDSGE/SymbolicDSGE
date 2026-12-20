@@ -27,7 +27,7 @@ void sdsge_matmul(const f64 *A, const f64 *B, f64 *out, i64 n, i64 p, i64 m);
 void sdsge_matmul_plus_c(const f64 *A, const f64 *B, const f64 *C, f64 *out,
                          i64 n, i64 p, i64 m);
 
-/* out(n,m) += alpha * A(n,p) @ B(m,p) */
+/* out(n,m) += alpha * A(n,p) @ B(p,m) */
 void sdsge_matmul_acc(const f64 *SDSGE_RESTRICT A, const f64 *SDSGE_RESTRICT B,
                       f64 alpha, f64 *SDSGE_RESTRICT out, i64 n, i64 p, i64 m);
 
@@ -47,7 +47,7 @@ void sdsge_matmul_abt_plus_c(const f64 *A, const f64 *B, const f64 *C, f64 *out,
 /* out(n,m) += alpha * A(n,p) @ B(m,p)^T */
 void sdsge_matmul_abt_acc(const f64 *A, const f64 *B, f64 alpha, f64 *out,
                           i64 n, i64 p, i64 m);
-/* out(n,m) += alpha * A(n,p)^T @ B(m,p) */
+/* out(p,m) += alpha * A(n,p)^T @ B(n,m) */
 void sdsge_matmul_atb_acc(const f64 *SDSGE_RESTRICT A,
                           const f64 *SDSGE_RESTRICT B, f64 alpha,
                           f64 *SDSGE_RESTRICT out, i64 n, i64 p, i64 m);
