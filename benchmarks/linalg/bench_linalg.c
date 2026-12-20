@@ -322,6 +322,42 @@ static f64 k_lu_solve(bench *b, f64 *t) {
   return checksum(b->v, n);
 }
 
+/* A B^T + C where the result is symmetric by construction. Both arms write the
+ * compute the lower triangle and mirror it into the upper.
+ * Proposed as part of #737. */
+static f64 k_matmul_abt_plus_c_sym(bench *b, f64 *t) {
+  const i64 n = b->n;
+#ifdef SDSGE_BENCH_BLAS
+  /* beta = 0 leaves w unread, so C enters in the mirror pass. */
+  TIME_IT(
+      t, sdsgeob_cblas_dgemmt(CblasRowMajor, CblasLower, CblasNoTrans,
+                              CblasTrans, b->n32, b->n32, 1.0, b->A, b->n32,
+                              b->B, b->n32, 0.0, b->w, b->n32);
+      for (i64 i = 0; i < n; ++i) {
+        for (i64 j = 0; j <= i; ++j) {
+          const f64 v = b->C[i * n + j] + b->w[i * n + j];
+          b->w[i * n + j] = v;
+          b->w[j * n + i] = v;
+        }
+      });
+#else
+  TIME_IT(
+      t, for (i64 i = 0; i < n; ++i) {
+        const f64 *Ai = b->A + i * n;
+        for (i64 j = 0; j <= i; ++j) {
+          const f64 *Bj = b->B + j * n;
+          f64 s = 0.0;
+          for (i64 k = 0; k < n; ++k)
+            s += Ai[k] * Bj[k];
+          const f64 v = s + b->C[i * n + j];
+          b->w[i * n + j] = v;
+          b->w[j * n + i] = v;
+        }
+      });
+#endif
+  return checksum(b->w, n * n);
+}
+
 /* work = n^order: the quantity the kernel's threshold compares against.
  * threshold names the sdsge_linalg.c macro; NULL marks a candidate. */
 typedef struct {
@@ -353,6 +389,7 @@ static const kernel KERNELS[] = {
     {"forward_subst", 2, NULL, k_forward_subst},
     {"chol_solve", 1, NULL, k_chol_solve},
     {"lu_solve", 1, NULL, k_lu_solve},
+    {"matmul_abt_plus_c_sym", 3, NULL, k_matmul_abt_plus_c_sym},
 };
 
 #define N_KERNELS (sizeof(KERNELS) / sizeof(KERNELS[0]))
@@ -441,7 +478,8 @@ static list list_of(const i64 *v, size_t n) {
   return l;
 }
 
-/* Comma-separated positive integers; returns 0 on a malformed or long list. */
+/* Comma-separated positive integers; returns 0 on a malformed or long list.
+ */
 static int parse_list(const char *s, list *l) {
   char *end;
   l->n = 0;
