@@ -148,6 +148,12 @@ void sdsge_lu_solve(const f64 *SDSGE_RESTRICT LU, const i64 *SDSGE_RESTRICT piv,
                     const f64 *SDSGE_RESTRICT B, f64 *SDSGE_RESTRICT X,
                     const i64 n, const i64 m);
 
+/* Single right-hand side specialization, x(n) := LU \ b(n). */
+void sdsge_lu_solve_vec(const f64 *SDSGE_RESTRICT LU,
+                        const i64 *SDSGE_RESTRICT piv,
+                        const f64 *SDSGE_RESTRICT b, f64 *SDSGE_RESTRICT x,
+                        const i64 n);
+
 /* Status codes are SDSGE_LU_* and SDSGE_NOT_PD from sdsge_common.h, shared
  * with the complex factorization. */
 

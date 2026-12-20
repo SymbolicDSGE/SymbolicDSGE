@@ -746,3 +746,34 @@ void sdsge_lu_solve(const f64 *SDSGE_RESTRICT LU, const i64 *SDSGE_RESTRICT piv,
     }
   }
 }
+
+void sdsge_lu_solve_vec(const f64 *SDSGE_RESTRICT LU,
+                        const i64 *SDSGE_RESTRICT piv,
+                        const f64 *SDSGE_RESTRICT b, f64 *SDSGE_RESTRICT x,
+                        const i64 n) {
+  memcpy(x, b, sizeof(f64) * n);
+  for (i64 k = 0; k < n; ++k) {
+    i64 pk = piv[k];
+    if (pk != k) {
+      f64 tmp = x[k];
+      x[k] = x[pk];
+      x[pk] = tmp;
+    }
+  }
+
+  for (i64 i = 1; i < n; ++i) {
+    f64 s = x[i];
+    for (i64 k = 0; k < i; ++k) {
+      s -= LU[i * n + k] * x[k];
+    }
+    x[i] = s;
+  }
+
+  for (i64 i = n - 1; i >= 0; --i) {
+    f64 s = x[i];
+    for (i64 k = i + 1; k < n; ++k) {
+      s -= LU[i * n + k] * x[k];
+    }
+    x[i] = s / LU[i * n + i];
+  }
+}
