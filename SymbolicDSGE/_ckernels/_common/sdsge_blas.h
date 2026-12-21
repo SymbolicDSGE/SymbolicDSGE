@@ -27,4 +27,6 @@
 #include <lapack.h>
 /* IWYU pragma: end_exports */
 
+_Static_assert(sizeof(lapack_int) == sizeof(i32), "lapack_int must be 32-bit");
+
 #endif // !SDSGE_BLAS_H

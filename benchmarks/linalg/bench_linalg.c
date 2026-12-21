@@ -22,6 +22,7 @@
 #include "sdsge_common.h"
 #include "sdsge_linalg.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,7 +78,7 @@ typedef struct {
   i64 n;
   lapack_int n32;
   f64 *A, *B, *C, *S, *L, *x, *y; /* S = A A^T + n I is SPD, L its factor */
-  f64 *w, *v;                     /* n*n and n outputs */
+  f64 *w, *v, *u;                 /* n*n scratch, n and n*n outputs */
   i64 *piv64;
   lapack_int *piv32;
 } bench;
@@ -106,6 +107,7 @@ static void bench_init(bench *b, i64 n) {
   b->S = malloc(nn);
   b->L = malloc(nn);
   b->w = malloc(nn);
+  b->u = malloc(nn);
   b->x = malloc(nv);
   b->y = malloc(nv);
   b->v = malloc(nv);
@@ -144,6 +146,7 @@ static void bench_free(bench *b) {
   free(b->S);
   free(b->L);
   free(b->w);
+  free(b->u);
   free(b->x);
   free(b->y);
   free(b->v);
@@ -312,24 +315,37 @@ static f64 k_chol_solve(bench *b, f64 *t) {
   return checksum(b->v, n);
 }
 
-/* LAPACK factors the column-major view A^T; trans 'T' solves A x = y. */
-static f64 k_lu_solve(bench *b, f64 *t) {
+/* The builds leave different factors behind, ours of A and dgetrf's of A^T, so
+ * the comparable quantity is log|det| off the diagonal they share. */
+static f64 log_abs_det(const f64 *LU, i64 n) {
+  f64 s = 0.0;
+  for (i64 i = 0; i < n; ++i)
+    s += log(fabs(LU[i * n + i]));
+  return s;
+}
+
+static f64 k_lu_factor(bench *b, f64 *t) {
   const i64 n = b->n;
   const size_t nn = (size_t)(n * n) * sizeof(f64);
-#ifdef SDSGE_BENCH_BLAS
-  const size_t nv = (size_t)n * sizeof(f64);
-  const char trans = 'T';
-  const lapack_int one = 1;
-  lapack_int info;
-  TIME_IT(t, memcpy(b->w, b->A, nn); memcpy(b->v, b->y, nv);
-          sdsgeob_dgetrf_(&b->n32, &b->n32, b->w, &b->n32, b->piv32, &info);
-          sdsgeob_dgetrs_(&trans, &b->n32, &one, b->w, &b->n32, b->piv32, b->v,
-                          &b->n32, &info, 1));
-#else
+  TIME_IT(t, memcpy(b->w, b->A, nn);
+          sdsge_lu_factor_inplace(b->w, b->piv64, n));
+  return log_abs_det(b->w, n);
+}
+
+static f64 k_lu_solve_vec(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
   TIME_IT(t, memcpy(b->w, b->A, nn); sdsge_lu_factor_inplace(b->w, b->piv64, n);
-          sdsge_lu_solve(b->w, b->piv64, b->y, b->v, n, 1));
-#endif
+          sdsge_lu_solve_vec(b->w, b->piv64, b->y, b->v, n));
   return checksum(b->v, n);
+}
+
+static f64 k_lu_solve_mat(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(b->w, b->A, nn); sdsge_lu_factor_inplace(b->w, b->piv64, n);
+          sdsge_lu_solve(b->w, b->piv64, b->B, b->u, n, n));
+  return checksum(b->u, n * n);
 }
 
 /* A B^T + C where the result is symmetric by construction. Both arms write the
@@ -399,7 +415,9 @@ static const kernel KERNELS[] = {
     {"dot", 1, NULL, k_dot},
     {"forward_subst", 2, NULL, k_forward_subst},
     {"chol_solve", 1, NULL, k_chol_solve},
-    {"lu_solve", 1, NULL, k_lu_solve},
+    {"lu_factor", 1, "SDSGE_LAPACK_LU_ORDER", k_lu_factor},
+    {"lu_solve_vec", 1, "SDSGE_LAPACK_LU_ORDER", k_lu_solve_vec},
+    {"lu_solve_mat", 1, "SDSGE_LAPACK_LU_ORDER", k_lu_solve_mat},
     {"matmul_abt_plus_c_sym", 3, NULL, k_matmul_abt_plus_c_sym},
 };
 

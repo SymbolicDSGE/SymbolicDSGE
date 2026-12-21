@@ -11,13 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Smallest problem handed to BLAS or LAPACK: the product of the operand
- * dimensions for matrix products and triangular solves, the order for
- * Cholesky. Values are measured on x86-64 and ARM64; off x86 the matvec loops
- * beat BLAS at every size measured. The left triangular solve keeps every
- * right-hand side in its inner loop, so it holds out longer than the right
- * forms, which solve one row at a time. benchmarks/linalg overrides each one
- * at compile time to time both paths. */
+/* Smallest problem handed to BLAS or LAPACK per kernel type.
+ * Tuning on x86_64 and ARM via `benchmarks/linalg/` from repo root.*/
+
 #ifndef SDSGE_BLAS_GEMM_NN_WORK
 #define SDSGE_BLAS_GEMM_NN_WORK 216
 #endif
@@ -57,6 +53,13 @@
 #define SDSGE_BLAS_SYRK_WORK 13824
 #else
 #define SDSGE_BLAS_SYRK_WORK 32768
+#endif
+#endif
+#ifndef SDSGE_LAPACK_LU_ORDER
+#if defined(__x86_64__) || defined(_M_X64)
+#define SDSGE_LAPACK_LU_ORDER INT64_MAX
+#else
+#define SDSGE_LAPACK_LU_ORDER 64
 #endif
 #endif
 #ifndef SDSGE_LAPACK_CHOL_ORDER
@@ -665,10 +668,29 @@ f64 sdsge_median_f64(f64 *SDSGE_RESTRICT arr, i64 n) {
   return arr[n / 2];
 }
 
+static i64 lu_factor_lapack(f64 *SDSGE_RESTRICT A, i64 *SDSGE_RESTRICT pivot,
+                            const i64 n) {
+  const lapack_int n32 = (lapack_int)n;
+  lapack_int info;
+  sdsgeob_dgetrf_(&n32, &n32, A, &n32, (lapack_int *)pivot, &info);
+  if (info < 0) {
+    return SDSGE_LU_BADARG;
+  }
+  for (i64 i = n - 1; i >= 0; --i) {
+    lapack_int p;
+    memcpy(&p, (const char *)pivot + (size_t)i * sizeof(lapack_int), sizeof p);
+    pivot[i] = (i64)p - 1;
+  }
+  return info > 0 ? SDSGE_LU_SINGULAR : SDSGE_LU_SUCCESS;
+}
+
 i64 sdsge_lu_factor_inplace(f64 *SDSGE_RESTRICT A, i64 *SDSGE_RESTRICT pivot,
                             const i64 n) {
   if (!A || !pivot || n <= 0) {
     return SDSGE_LU_BADARG;
+  }
+  if (n >= SDSGE_LAPACK_LU_ORDER) {
+    return lu_factor_lapack(A, pivot, n);
   }
 
   for (i64 k = 0; k < n; ++k) {
@@ -709,9 +731,68 @@ i64 sdsge_lu_factor_inplace(f64 *SDSGE_RESTRICT A, i64 *SDSGE_RESTRICT pivot,
   return SDSGE_LU_SUCCESS;
 }
 
+static void lu_swap_rows(f64 *SDSGE_RESTRICT X, const i64 a, const i64 b,
+                         const i64 m) {
+  f64 *Xa = X + a * m;
+  f64 *Xb = X + b * m;
+  for (i64 c = 0; c < m; ++c) {
+    const f64 tmp = Xa[c];
+    Xa[c] = Xb[c];
+    Xb[c] = tmp;
+  }
+}
+
+static void lu_solve_trsm(const f64 *SDSGE_RESTRICT LU,
+                          const i64 *SDSGE_RESTRICT piv,
+                          const f64 *SDSGE_RESTRICT B, f64 *SDSGE_RESTRICT X,
+                          const i64 n, const i64 m) {
+  if (X != B) {
+    memcpy(X, B, (size_t)(n * m) * sizeof(f64));
+  }
+  for (i64 k = 0; k < n; ++k) {
+    if (piv[k] != k) {
+      lu_swap_rows(X, k, piv[k], m);
+    }
+  }
+  sdsgeob_cblas_dtrsm(CblasRowMajor, CblasLeft, CblasLower, CblasNoTrans,
+                      CblasUnit, (blasint)n, (blasint)m, 1.0, LU, (blasint)n, X,
+                      (blasint)m);
+  sdsgeob_cblas_dtrsm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans,
+                      CblasNonUnit, (blasint)n, (blasint)m, 1.0, LU, (blasint)n,
+                      X, (blasint)m);
+}
+
+static void lu_solve_getrf(const f64 *SDSGE_RESTRICT LU,
+                           const i64 *SDSGE_RESTRICT piv,
+                           const f64 *SDSGE_RESTRICT B, f64 *SDSGE_RESTRICT X,
+                           const i64 n, const i64 m) {
+  if (X != B) {
+    memcpy(X, B, (size_t)(n * m) * sizeof(f64));
+  }
+  sdsgeob_cblas_dtrsm(CblasRowMajor, CblasLeft, CblasLower, CblasNoTrans,
+                      CblasNonUnit, (blasint)n, (blasint)m, 1.0, LU, (blasint)n,
+                      X, (blasint)m);
+  sdsgeob_cblas_dtrsm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans,
+                      CblasUnit, (blasint)n, (blasint)m, 1.0, LU, (blasint)n, X,
+                      (blasint)m);
+  for (i64 i = n - 1; i >= 0; --i) {
+    if (piv[i] != i) {
+      lu_swap_rows(X, i, piv[i], m);
+    }
+  }
+}
+
 void sdsge_lu_solve(const f64 *SDSGE_RESTRICT LU, const i64 *SDSGE_RESTRICT piv,
                     const f64 *SDSGE_RESTRICT B, f64 *SDSGE_RESTRICT X,
                     const i64 n, const i64 m) {
+  if (n >= SDSGE_LAPACK_LU_ORDER) {
+    lu_solve_getrf(LU, piv, B, X, n, m);
+    return;
+  }
+  if (m * n * n >= SDSGE_BLAS_TRSM_LEFT_WORK) {
+    lu_solve_trsm(LU, piv, B, X, n, m);
+    return;
+  }
   memcpy(X, B, sizeof(f64) * n * m);
   for (i64 k = 0; k < n; ++k) {
     i64 pk = piv[k];
@@ -747,10 +828,45 @@ void sdsge_lu_solve(const f64 *SDSGE_RESTRICT LU, const i64 *SDSGE_RESTRICT piv,
   }
 }
 
+static void lu_solve_vec_getrf(const f64 *SDSGE_RESTRICT LU,
+                               const i64 *SDSGE_RESTRICT piv,
+                               const f64 *SDSGE_RESTRICT b,
+                               f64 *SDSGE_RESTRICT x, const i64 n) {
+  memcpy(x, b, sizeof(f64) * n);
+  for (i64 i = 0; i < n; ++i) {
+    f64 s = x[i];
+    for (i64 k = 0; k < i; ++k) {
+      s -= LU[i * n + k] * x[k];
+    }
+    x[i] = s / LU[i * n + i];
+  }
+
+  for (i64 i = n - 2; i >= 0; --i) {
+    f64 s = x[i];
+    for (i64 k = i + 1; k < n; ++k) {
+      s -= LU[i * n + k] * x[k];
+    }
+    x[i] = s;
+  }
+
+  for (i64 i = n - 1; i >= 0; --i) {
+    const i64 p = piv[i];
+    if (p != i) {
+      const f64 tmp = x[i];
+      x[i] = x[p];
+      x[p] = tmp;
+    }
+  }
+}
+
 void sdsge_lu_solve_vec(const f64 *SDSGE_RESTRICT LU,
                         const i64 *SDSGE_RESTRICT piv,
                         const f64 *SDSGE_RESTRICT b, f64 *SDSGE_RESTRICT x,
                         const i64 n) {
+  if (n >= SDSGE_LAPACK_LU_ORDER) {
+    lu_solve_vec_getrf(LU, piv, b, x, n);
+    return;
+  }
   memcpy(x, b, sizeof(f64) * n);
   for (i64 k = 0; k < n; ++k) {
     i64 pk = piv[k];
