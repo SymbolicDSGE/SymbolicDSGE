@@ -6,9 +6,9 @@
 
 ``baseline`` keeps the shipped thresholds, ``sdsge`` forces every threshold to
 the hand-written loops, and ``blas`` forces every threshold to BLAS or LAPACK.
-Compiler flags are setup.py's without OpenMP and LTO. Windows builds with
-clang-cl, elsewhere ``$CC`` or ``cc``. The shipped threshold values are read
-from the preprocessor for the same target and written to build.json.
+The names come from sdsge_tune.h; each build reports the values it resolved
+them to. Compiler flags are setup.py's without OpenMP and LTO. Windows builds
+with clang-cl, elsewhere ``$CC`` or ``cc``.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 COMMON = ROOT / "SymbolicDSGE" / "_ckernels" / "_common"
 LINALG = COMMON / "sdsge_linalg.c"
+TUNE = COMMON / "sdsge_tune.h"
 BUILD = HERE / "build"
 BUILD_INFO = BUILD / "build.json"
 WINDOWS = os.name == "nt"
@@ -47,24 +48,14 @@ def _compile_flags() -> list[str]:
 
 
 def _threshold_names() -> list[str]:
-    src = LINALG.read_text(encoding="utf-8")
+    src = TUNE.read_text(encoding="utf-8")
     defined = set(re.findall(rf"#\s*define\s+({NAME})", src))
     unguarded = defined - set(re.findall(rf"#\s*ifndef\s+({NAME})", src))
     if unguarded:
         raise SystemExit(f"thresholds without #ifndef: {sorted(unguarded)}")
+    if not defined:
+        raise SystemExit(f"no thresholds found in {TUNE.name}")
     return sorted(defined)
-
-
-def _shipped_values(cc: str, flags: list[str], includes: list[str]) -> dict:
-    if WINDOWS:
-        cmd = [cc, "/nologo", "/E", "/clang:-dM", *flags, *includes, str(LINALG)]
-    else:
-        cmd = [cc, "-E", "-dM", *flags, *includes, str(LINALG)]
-    macros = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
-    values: dict[str, int | None] = {}
-    for name, value in re.findall(rf"^#define ({NAME}) (.+)$", macros, re.M):
-        values[name] = int(value) if value.strip().isdigit() else None
-    return values
 
 
 def build(cc: str) -> None:
@@ -102,11 +93,7 @@ def build(cc: str) -> None:
     if WINDOWS:
         for dll in Path(lib_dir).glob("*.dll"):
             shutil.copy2(dll, BUILD)
-    info = {
-        "cc": cc,
-        "flags": flags,
-        "thresholds": _shipped_values(cc, flags, includes),
-    }
+    info = {"cc": cc, "flags": flags}
     BUILD_INFO.write_text(json.dumps(info, indent=2))
 
 

@@ -29,9 +29,10 @@ from pathlib import Path
 
 import numpy as np
 
-from build_linalg import BUILD_INFO, HERE, LINALG, OVERRIDES, exe_path
+from build_linalg import BUILD_INFO, HERE, LINALG, OVERRIDES, TUNE, exe_path
 
 PATHS = tuple(OVERRIDES)
+INT64_MAX = 2**63 - 1
 
 
 def _run(path: str, args: argparse.Namespace) -> dict:
@@ -52,8 +53,8 @@ def _run(path: str, args: argparse.Namespace) -> dict:
     run: dict = {"meta": {}, "kernels": {}, "rows": []}
     for line in out.splitlines():
         if line.startswith("# kernel "):
-            _, _, name, threshold = line.split()
-            run["kernels"][name] = None if threshold == "-" else threshold
+            _, _, name, threshold, limit = line.split()
+            run["kernels"][name] = None if threshold == "-" else [threshold, int(limit)]
         elif line.startswith("# "):
             key, _, value = line[2:].partition(" ")
             run["meta"][key] = value
@@ -69,7 +70,7 @@ def collect(args: argparse.Namespace) -> dict:
     missing = [p for p in PATHS if not exe_path(p).exists()]
     if missing:
         raise SystemExit(f"missing builds {missing}; run build_linalg.py first")
-    sources = (HERE / "bench_linalg.c", LINALG, LINALG.with_suffix(".h"))
+    sources = (HERE / "bench_linalg.c", LINALG, LINALG.with_suffix(".h"), TUNE)
     newest = max(s.stat().st_mtime for s in sources)
     stale = [p for p in PATHS if exe_path(p).stat().st_mtime < newest]
     if stale:
@@ -90,7 +91,8 @@ def collect(args: argparse.Namespace) -> dict:
             print(f"round {r + 1}/{args.rounds}: {path}", file=sys.stderr, flush=True)
             run = _run(path, args)
             data.update(run["meta"])
-            data["kernels"] = run["kernels"]
+            if path == "baseline":
+                data["kernels"] = run["kernels"]
             for name, shape, work, check, samples in run["rows"]:
                 data["work"].setdefault(name, {})[shape] = work
                 data["check"][path].setdefault(name, {})[shape] = check
@@ -151,8 +153,8 @@ def summarize(data: dict) -> str:
         if macro is None:
             label = "candidate, not dispatched"
         else:
-            value = data["build"]["thresholds"].get(macro)
-            label = f"{macro} = {'never' if value is None else value}"
+            macro_name, value = macro
+            label = f"{macro_name} = {'never' if value >= INT64_MAX else value}"
         if data.get("mode") != "panel":
             shapes = {key: key for key in data["work"][name]}
             lines += ["", f"{name}  ({label})", *_table(data, name, shapes, "n")]

@@ -23,6 +23,7 @@
 #include "sdsge_blas.h"
 #include "sdsge_common.h"
 #include "sdsge_linalg.h"
+#include "sdsge_tune.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -425,44 +426,54 @@ static f64 k_matmul_abt_plus_c_sym(bench *b, f64 *t) {
   return checksum(b->w, n * n);
 }
 
-/* work = n^order: the quantity the kernel's threshold compares against.
- * threshold names the sdsge_linalg.c macro; NULL marks a candidate. */
+/* Both tables name a threshold and carry the value this build resolved it to,
+ * from the one token THRESH stringizes. NO_THRESH marks a
+ * candidate, which does not dispatch. */
+#define THRESH(x) #x, (i64)(x)
+#define NO_THRESH NULL, 0
+
+/* work = n^order: the quantity the kernel's threshold compares against. */
 typedef struct {
   const char *name;
   int order;
   const char *threshold;
+  i64 limit;
   f64 (*run)(bench *, f64 *);
 } kernel;
 
 static const kernel KERNELS[] = {
-    {"matmul", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul},
-    {"matmul_plus_c", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul_plus_c},
-    {"matmul_acc", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul_acc},
-    {"matmul_atb", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_atb},
-    {"matmul_abt", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt},
-    {"matmul_abt_plus_c", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_plus_c},
-    {"matmul_atb_acc", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_atb_acc},
-    {"matmul_abt_acc", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_acc},
-    {"trsm_right_lower_t", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK",
+    {"matmul", 3, THRESH(SDSGE_BLAS_GEMM_NN_WORK), k_matmul},
+    {"matmul_plus_c", 3, THRESH(SDSGE_BLAS_GEMM_NN_WORK), k_matmul_plus_c},
+    {"matmul_acc", 3, THRESH(SDSGE_BLAS_GEMM_NN_WORK), k_matmul_acc},
+    {"matmul_atb", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_atb},
+    {"matmul_abt", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_abt},
+    {"matmul_abt_plus_c", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK),
+     k_matmul_abt_plus_c},
+    {"matmul_atb_acc", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_atb_acc},
+    {"matmul_abt_acc", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_abt_acc},
+    {"trsm_right_lower_t", 3, THRESH(SDSGE_BLAS_TRSM_RIGHT_WORK),
      k_trsm_right_lower_t},
-    {"trsm_right_lower", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK", k_trsm_right_lower},
-    {"trsm_left_lower", 3, "SDSGE_BLAS_TRSM_LEFT_WORK", k_trsm_left_lower},
-    {"trmm_lower", 3, "SDSGE_BLAS_TRMM_LEFT_WORK", k_trmm_lower},
-    {"trmv_dtrmv", 2, NULL, k_trmv_dtrmv},
-    {"trmv_dtrmm", 2, NULL, k_trmv_dtrmm},
-    {"syrk_downdate", 3, "SDSGE_BLAS_SYRK_WORK", k_syrk_downdate},
-    {"matvec", 2, "SDSGE_BLAS_GEMV_N_WORK", k_matvec},
-    {"matvec_plus_vec", 2, "SDSGE_BLAS_GEMV_N_WORK", k_matvec_plus_vec},
-    {"matvec_atb", 2, "SDSGE_BLAS_GEMV_T_WORK", k_matvec_atb},
-    {"matvec_atb_plus_vec", 2, "SDSGE_BLAS_GEMV_T_WORK", k_matvec_atb_plus_vec},
-    {"chol", 1, "SDSGE_LAPACK_CHOL_ORDER", k_chol},
-    {"dot", 1, NULL, k_dot},
-    {"forward_subst", 2, NULL, k_forward_subst},
-    {"chol_solve", 1, NULL, k_chol_solve},
-    {"lu_factor", 1, "SDSGE_LAPACK_LU_ORDER", k_lu_factor},
-    {"lu_solve_vec", 1, "SDSGE_LAPACK_LU_ORDER", k_lu_solve_vec},
-    {"lu_solve_mat", 1, "SDSGE_LAPACK_LU_ORDER", k_lu_solve_mat},
-    {"matmul_abt_plus_c_sym", 3, NULL, k_matmul_abt_plus_c_sym},
+    {"trsm_right_lower", 3, THRESH(SDSGE_BLAS_TRSM_RIGHT_WORK),
+     k_trsm_right_lower},
+    {"trsm_left_lower", 3, THRESH(SDSGE_BLAS_TRSM_LEFT_WORK),
+     k_trsm_left_lower},
+    {"trmm_lower", 3, THRESH(SDSGE_BLAS_TRMM_LEFT_ORDER), k_trmm_lower},
+    {"trmv_dtrmv", 2, NO_THRESH, k_trmv_dtrmv},
+    {"trmv_dtrmm", 2, NO_THRESH, k_trmv_dtrmm},
+    {"syrk_downdate", 3, THRESH(SDSGE_BLAS_SYRK_WORK), k_syrk_downdate},
+    {"matvec", 2, THRESH(SDSGE_BLAS_GEMV_N_WORK), k_matvec},
+    {"matvec_plus_vec", 2, THRESH(SDSGE_BLAS_GEMV_N_WORK), k_matvec_plus_vec},
+    {"matvec_atb", 2, THRESH(SDSGE_BLAS_GEMV_T_WORK), k_matvec_atb},
+    {"matvec_atb_plus_vec", 2, THRESH(SDSGE_BLAS_GEMV_T_WORK),
+     k_matvec_atb_plus_vec},
+    {"chol", 1, THRESH(SDSGE_LAPACK_CHOL_ORDER), k_chol},
+    {"dot", 1, NO_THRESH, k_dot},
+    {"forward_subst", 2, NO_THRESH, k_forward_subst},
+    {"chol_solve", 1, NO_THRESH, k_chol_solve},
+    {"lu_factor", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_factor},
+    {"lu_solve_vec", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_solve_vec},
+    {"lu_solve_mat", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_solve_mat},
+    {"matmul_abt_plus_c_sym", 3, NO_THRESH, k_matmul_abt_plus_c_sym},
 };
 
 #define N_KERNELS (sizeof(KERNELS) / sizeof(KERNELS[0]))
@@ -561,14 +572,15 @@ static f64 p_trmm_lower(panel *q, f64 *t) {
 typedef struct {
   const char *name;
   const char *threshold;
+  i64 limit;
   f64 (*run)(panel *, f64 *);
 } panel_kernel;
 
 static const panel_kernel PANEL_KERNELS[] = {
-    {"matmul_abt", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt},
-    {"matmul_abt_acc", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt_acc},
-    {"lu_solve_mat", "SDSGE_LAPACK_LU_ORDER", p_lu_solve_mat},
-    {"trmm_lower", "SDSGE_BLAS_TRMM_LEFT_WORK", p_trmm_lower},
+    {"matmul_abt", THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), p_matmul_abt},
+    {"matmul_abt_acc", THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), p_matmul_abt_acc},
+    {"lu_solve_mat", THRESH(SDSGE_LAPACK_LU_ORDER), p_lu_solve_mat},
+    {"trmm_lower", THRESH(SDSGE_BLAS_TRMM_LEFT_ORDER), p_trmm_lower},
 };
 
 #define N_PANEL_KERNELS (sizeof(PANEL_KERNELS) / sizeof(PANEL_KERNELS[0]))
@@ -682,7 +694,8 @@ int main(int argc, char **argv) {
     const char *name = panel_mode ? PANEL_KERNELS[k].name : KERNELS[k].name;
     const char *thr =
         panel_mode ? PANEL_KERNELS[k].threshold : KERNELS[k].threshold;
-    printf("# kernel %s %s\n", name, thr ? thr : "-");
+    const i64 lim = panel_mode ? PANEL_KERNELS[k].limit : KERNELS[k].limit;
+    printf("# kernel %s %s %lld\n", name, thr ? thr : "-", (long long)lim);
   }
 
   f64 t[MAX_BATCHES];
