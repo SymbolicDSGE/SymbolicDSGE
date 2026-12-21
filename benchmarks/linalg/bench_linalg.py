@@ -12,9 +12,9 @@ faster at every larger size.
 
 ``--panel`` times the transposed products at tall shapes, rows x inner x cols,
 over the product of ``--rows``, ``--inner``, and ``--cols``; the table and its
-crossover are per (rows, inner), across cols. ``lu_solve_mat`` reads the same
-three axes as order, solves per factorization, and right-hand sides; its
-per-solve cost is the slope across ``--inner``. ``--load`` formats a saved run
+crossover are per (rows, inner), across cols. ``lu_solve_mat`` and
+``trmm_lower`` read the same three axes as order, repeats against one setup,
+and right-hand sides; their per-call cost is the slope across ``--inner``. ``--load`` formats a saved run
 instead of timing.
 """
 

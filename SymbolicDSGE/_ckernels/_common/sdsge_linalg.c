@@ -11,74 +11,51 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Architecture dependent threshold macro. */
+#if defined(__x86_64__) || defined(_M_X64)
+#define SDSGE_TUNE(x86, arm) x86
+#else
+#define SDSGE_TUNE(x86, arm) arm
+#endif
 /* Smallest problem handed to BLAS or LAPACK per kernel type.
  * Tuning on x86_64 and ARM via `benchmarks/linalg/` from repo root.*/
 
 #ifndef SDSGE_BLAS_GEMM_NN_WORK
 #define SDSGE_BLAS_GEMM_NN_WORK 216
 #endif
-#ifndef SDSGE_BLAS_GEMM_TRANS_WORK
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_BLAS_GEMM_TRANS_WORK 512
-#else
-#define SDSGE_BLAS_GEMM_TRANS_WORK 216
-#endif
-#endif
-#ifndef SDSGE_BLAS_GEMV_N_WORK
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_BLAS_GEMV_N_WORK 576
-#else
-#define SDSGE_BLAS_GEMV_N_WORK INT64_MAX
-#endif
-#endif
-#ifndef SDSGE_BLAS_GEMV_T_WORK
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_BLAS_GEMV_T_WORK 256
-#else
-#define SDSGE_BLAS_GEMV_T_WORK INT64_MAX
-#endif
-#endif
 #ifndef SDSGE_BLAS_TRSM_RIGHT_WORK
 #define SDSGE_BLAS_TRSM_RIGHT_WORK 512
 #endif
-#ifndef SDSGE_BLAS_TRSM_LEFT_WORK
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_BLAS_TRSM_LEFT_WORK 4096
-#else
-#define SDSGE_BLAS_TRSM_LEFT_WORK 32768
+#ifndef SDSGE_BLAS_GEMM_TRANS_WORK
+#define SDSGE_BLAS_GEMM_TRANS_WORK SDSGE_TUNE(512, 216)
 #endif
+#ifndef SDSGE_BLAS_GEMV_N_WORK
+#define SDSGE_BLAS_GEMV_N_WORK SDSGE_TUNE(576, INT64_MAX)
+#endif
+#ifndef SDSGE_BLAS_GEMV_T_WORK
+#define SDSGE_BLAS_GEMV_T_WORK SDSGE_TUNE(256, INT64_MAX)
+#endif
+#ifndef SDSGE_BLAS_TRSM_LEFT_WORK
+#define SDSGE_BLAS_TRSM_LEFT_WORK SDSGE_TUNE(4096, 32768)
+#endif
+#ifndef SDSGE_BLAS_TRMM_LEFT_ORDER
+#define SDSGE_BLAS_TRMM_LEFT_ORDER SDSGE_TUNE(INT64_MAX, 32)
 #endif
 #ifndef SDSGE_BLAS_SYRK_WORK
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_BLAS_SYRK_WORK 13824
-#else
-#define SDSGE_BLAS_SYRK_WORK 32768
-#endif
+#define SDSGE_BLAS_SYRK_WORK SDSGE_TUNE(13824, 32768)
 #endif
 /* The nD LU solve, on n^3 / m^2 rather than a work product: more right-hand
  * sides measured in favor of loops and more rows in favor of the blocked
  * kernels. Compared by dividing because x86_64 sets INT64_MAX (it is unmeasured
  * as of now). */
 #ifndef SDSGE_BLAS_LU_TRSM_RATIO
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_BLAS_LU_TRSM_RATIO INT64_MAX
-#else
-#define SDSGE_BLAS_LU_TRSM_RATIO 32
-#endif
+#define SDSGE_BLAS_LU_TRSM_RATIO SDSGE_TUNE(INT64_MAX, 32)
 #endif
 #ifndef SDSGE_LAPACK_LU_ORDER
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_LAPACK_LU_ORDER INT64_MAX
-#else
-#define SDSGE_LAPACK_LU_ORDER 64
-#endif
+#define SDSGE_LAPACK_LU_ORDER SDSGE_TUNE(INT64_MAX, 64)
 #endif
 #ifndef SDSGE_LAPACK_CHOL_ORDER
-#if defined(__x86_64__) || defined(_M_X64)
-#define SDSGE_LAPACK_CHOL_ORDER 25
-#else
-#define SDSGE_LAPACK_CHOL_ORDER 13
-#endif
+#define SDSGE_LAPACK_CHOL_ORDER SDSGE_TUNE(25, 13)
 #endif
 
 void sdsge_zero_mat(f64 *SDSGE_RESTRICT out, i64 r, i64 c) {
@@ -341,24 +318,50 @@ void sdsge_trmv_lower_inplace(const f64 *SDSGE_RESTRICT L,
   }
 }
 
+/* W columns of a row at a time with the accumulator in registers. The widths
+ * cascade so that m under 8 still gets more than one lane; only a lone odd
+ * column reaches the scalar tail. */
+#define SDSGE_TRMM_LOWER_BLOCK(W)                                              \
+  for (; c + (W) <= m; c += (W)) {                                             \
+    f64 acc[W];                                                                \
+    for (i64 k = 0; k < (W); ++k)                                              \
+      acc[k] = d * Xi[c + k];                                                  \
+    for (i64 j = 0; j < i; ++j) {                                              \
+      const f64 l = Li[j];                                                     \
+      const f64 *Xj = X + j * m + c;                                           \
+      for (i64 k = 0; k < (W); ++k)                                            \
+        acc[k] += l * Xj[k];                                                   \
+    }                                                                          \
+    for (i64 k = 0; k < (W); ++k)                                              \
+      Xi[c + k] = alpha * acc[k];                                              \
+  }
+
 void sdsge_trmm_lower_inplace(const f64 *SDSGE_RESTRICT L,
                               f64 *SDSGE_RESTRICT X, f64 alpha, i64 n, i64 m) {
+  if (n >= SDSGE_BLAS_TRMM_LEFT_ORDER) {
+    sdsgeob_cblas_dtrmm(CblasRowMajor, CblasLeft, CblasLower, CblasNoTrans,
+                        CblasNonUnit, (blasint)n, (blasint)m, alpha, L,
+                        (blasint)n, X, (blasint)m);
+    return;
+  }
   for (i64 i = n - 1; i >= 0; --i) {
     f64 *Xi = X + i * m;
     const f64 *Li = L + i * n;
     const f64 d = Li[i];
-    for (i64 c = 0; c < m; ++c)
-      Xi[c] *= d;
-    for (i64 j = 0; j < i; ++j) {
-      const f64 l = Li[j];
-      const f64 *Xj = X + j * m;
-      for (i64 c = 0; c < m; ++c)
-        Xi[c] += l * Xj[c];
+    i64 c = 0;
+    SDSGE_TRMM_LOWER_BLOCK(8)
+    SDSGE_TRMM_LOWER_BLOCK(4)
+    SDSGE_TRMM_LOWER_BLOCK(2)
+    for (; c < m; ++c) {
+      f64 s = d * Xi[c];
+      for (i64 j = 0; j < i; ++j)
+        s += Li[j] * X[j * m + c];
+      Xi[c] = alpha * s;
     }
-    for (i64 c = 0; c < m; ++c)
-      Xi[c] *= alpha;
   }
 }
+
+#undef SDSGE_TRMM_LOWER_BLOCK
 
 void sdsge_vsub(const f64 *a, const f64 *b, f64 *out, i64 n) {
   for (i64 i = 0; i < n; ++i)

@@ -17,7 +17,7 @@
  * checksum, then the per-call time in ns of each batch. A batch repeats the
  * call for at least T ns. --sizes replaces the square sweep; --panel times the
  * transposed products over the product of rows, inner, and cols instead. The
- * LU panel reads those three as order, solves per factorization, and
+ * LU and trmm panels read those three as order, repeats against one setup, and
  * right-hand sides. */
 
 #include "sdsge_blas.h"
@@ -239,6 +239,45 @@ static f64 k_trsm_left_lower(bench *b, f64 *t) {
   return checksum(b->w, n * n);
 }
 
+static f64 k_trmm_lower(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(b->w, b->C, nn);
+          sdsge_trmm_lower_inplace(b->L, b->w, 0.5, n, n));
+  return checksum(b->w, n * n);
+}
+
+/* x := alpha * L @ x two ways, since dtrmv carries no alpha: against a scal
+ * after it, and against a one-column dtrmm, which does carry one. */
+static f64 k_trmv_dtrmv(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nv = (size_t)n * sizeof(f64);
+#ifdef SDSGE_BENCH_BLAS
+  TIME_IT(t, memcpy(b->v, b->y, nv);
+          sdsgeob_cblas_dtrmv(CblasRowMajor, CblasLower, CblasNoTrans,
+                              CblasNonUnit, b->n32, b->L, b->n32, b->v, 1);
+          sdsgeob_cblas_dscal(b->n32, 0.5, b->v, 1));
+#else
+  TIME_IT(t, memcpy(b->v, b->y, nv);
+          sdsge_trmv_lower_inplace(b->L, b->v, 0.5, n));
+#endif
+  return checksum(b->v, n);
+}
+
+static f64 k_trmv_dtrmm(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nv = (size_t)n * sizeof(f64);
+#ifdef SDSGE_BENCH_BLAS
+  TIME_IT(t, memcpy(b->v, b->y, nv); sdsgeob_cblas_dtrmm(
+              CblasRowMajor, CblasLeft, CblasLower, CblasNoTrans, CblasNonUnit,
+              b->n32, 1, 0.5, b->L, b->n32, b->v, 1));
+#else
+  TIME_IT(t, memcpy(b->v, b->y, nv);
+          sdsge_trmv_lower_inplace(b->L, b->v, 0.5, n));
+#endif
+  return checksum(b->v, n);
+}
+
 static f64 k_syrk_downdate(bench *b, f64 *t) {
   const i64 n = b->n;
   TIME_IT(t, sdsge_syrk_downdate(b->S, b->A, b->w, n, n));
@@ -408,6 +447,9 @@ static const kernel KERNELS[] = {
      k_trsm_right_lower_t},
     {"trsm_right_lower", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK", k_trsm_right_lower},
     {"trsm_left_lower", 3, "SDSGE_BLAS_TRSM_LEFT_WORK", k_trsm_left_lower},
+    {"trmm_lower", 3, "SDSGE_BLAS_TRMM_LEFT_WORK", k_trmm_lower},
+    {"trmv_dtrmv", 2, NULL, k_trmv_dtrmv},
+    {"trmv_dtrmm", 2, NULL, k_trmv_dtrmm},
     {"syrk_downdate", 3, "SDSGE_BLAS_SYRK_WORK", k_syrk_downdate},
     {"matvec", 2, "SDSGE_BLAS_GEMV_N_WORK", k_matvec},
     {"matvec_plus_vec", 2, "SDSGE_BLAS_GEMV_N_WORK", k_matvec_plus_vec},
@@ -501,6 +543,21 @@ static f64 p_lu_solve_mat(panel *q, f64 *t) {
   return checksum(q->w, n * q->cols);
 }
 
+/* `inner` products of M(n,n) against C(n,m) into w(n,m), the shape the
+ * unscented cache builds. The cost per product is the slope across inner,
+ * which leaves the restore out. */
+static void trmm_inner(panel *q) {
+  for (i64 s = 0; s < q->inner; ++s) {
+    sdsge_trmm_lower_inplace(q->M, q->w, 0.5, q->rows, q->cols);
+  }
+}
+
+static f64 p_trmm_lower(panel *q, f64 *t) {
+  const size_t nw = (size_t)(q->rows * q->cols) * sizeof(f64);
+  TIME_IT(t, memcpy(q->w, q->C, nw); trmm_inner(q));
+  return checksum(q->w, q->rows * q->cols);
+}
+
 typedef struct {
   const char *name;
   const char *threshold;
@@ -511,6 +568,7 @@ static const panel_kernel PANEL_KERNELS[] = {
     {"matmul_abt", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt},
     {"matmul_abt_acc", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt_acc},
     {"lu_solve_mat", "SDSGE_LAPACK_LU_ORDER", p_lu_solve_mat},
+    {"trmm_lower", "SDSGE_BLAS_TRMM_LEFT_WORK", p_trmm_lower},
 };
 
 #define N_PANEL_KERNELS (sizeof(PANEL_KERNELS) / sizeof(PANEL_KERNELS[0]))
