@@ -55,6 +55,17 @@
 #define SDSGE_BLAS_SYRK_WORK 32768
 #endif
 #endif
+/* The nD LU solve, on n^3 / m^2 rather than a work product: more right-hand
+ * sides measured in favor of loops and more rows in favor of the blocked
+ * kernels. Compared by dividing because x86_64 sets INT64_MAX (it is unmeasured
+ * as of now). */
+#ifndef SDSGE_BLAS_LU_TRSM_RATIO
+#if defined(__x86_64__) || defined(_M_X64)
+#define SDSGE_BLAS_LU_TRSM_RATIO INT64_MAX
+#else
+#define SDSGE_BLAS_LU_TRSM_RATIO 32
+#endif
+#endif
 #ifndef SDSGE_LAPACK_LU_ORDER
 #if defined(__x86_64__) || defined(_M_X64)
 #define SDSGE_LAPACK_LU_ORDER INT64_MAX
@@ -693,6 +704,10 @@ i64 sdsge_lu_factor_inplace(f64 *SDSGE_RESTRICT A, i64 *SDSGE_RESTRICT pivot,
     return lu_factor_lapack(A, pivot, n);
   }
 
+  for (i64 i = 0; i < n; ++i) {
+    pivot[i] = i;
+  }
+
   for (i64 k = 0; k < n; ++k) {
     i64 piv = k;
     f64 best = fabs(A[k * n + k]);
@@ -704,12 +719,14 @@ i64 sdsge_lu_factor_inplace(f64 *SDSGE_RESTRICT A, i64 *SDSGE_RESTRICT pivot,
         piv = i;
       }
     }
-    pivot[k] = piv;
     if (best == 0.0) {
       return SDSGE_LU_SINGULAR;
     }
 
     if (piv != k) {
+      const i64 pk = pivot[k];
+      pivot[k] = pivot[piv];
+      pivot[piv] = pk;
       for (i64 j = 0; j < n; ++j) {
         f64 tmp = A[k * n + j];
         A[k * n + j] = A[piv * n + j];
@@ -746,13 +763,8 @@ static void lu_solve_trsm(const f64 *SDSGE_RESTRICT LU,
                           const i64 *SDSGE_RESTRICT piv,
                           const f64 *SDSGE_RESTRICT B, f64 *SDSGE_RESTRICT X,
                           const i64 n, const i64 m) {
-  if (X != B) {
-    memcpy(X, B, (size_t)(n * m) * sizeof(f64));
-  }
-  for (i64 k = 0; k < n; ++k) {
-    if (piv[k] != k) {
-      lu_swap_rows(X, k, piv[k], m);
-    }
+  for (i64 i = 0; i < n; ++i) {
+    memcpy(X + i * m, B + piv[i] * m, (size_t)m * sizeof(f64));
   }
   sdsgeob_cblas_dtrsm(CblasRowMajor, CblasLeft, CblasLower, CblasNoTrans,
                       CblasUnit, (blasint)n, (blasint)m, 1.0, LU, (blasint)n, X,
@@ -789,27 +801,20 @@ void sdsge_lu_solve(const f64 *SDSGE_RESTRICT LU, const i64 *SDSGE_RESTRICT piv,
     lu_solve_getrf(LU, piv, B, X, n, m);
     return;
   }
-  if (m * n * n >= SDSGE_BLAS_TRSM_LEFT_WORK) {
+  if (n * n * n / (m * m) >= SDSGE_BLAS_LU_TRSM_RATIO) {
     lu_solve_trsm(LU, piv, B, X, n, m);
     return;
   }
-  memcpy(X, B, sizeof(f64) * n * m);
-  for (i64 k = 0; k < n; ++k) {
-    i64 pk = piv[k];
-    if (pk != k) {
-      for (i64 j = 0; j < m; ++j) {
-        f64 tmp = X[k * m + j];
-        X[k * m + j] = X[pk * m + j];
-        X[pk * m + j] = tmp;
-      }
-    }
-  }
-
   for (i64 i = 0; i < n; ++i) {
+    const f64 *Bi = B + piv[i] * m;
+    f64 *Xi = X + i * m;
+    for (i64 j = 0; j < m; ++j) {
+      Xi[j] = Bi[j];
+    }
     for (i64 k = 0; k < i; ++k) {
       f64 Lik = LU[i * n + k];
       for (i64 j = 0; j < m; ++j) {
-        X[i * m + j] -= Lik * X[k * m + j];
+        Xi[j] -= Lik * X[k * m + j];
       }
     }
   }
@@ -832,9 +837,8 @@ static void lu_solve_vec_getrf(const f64 *SDSGE_RESTRICT LU,
                                const i64 *SDSGE_RESTRICT piv,
                                const f64 *SDSGE_RESTRICT b,
                                f64 *SDSGE_RESTRICT x, const i64 n) {
-  memcpy(x, b, sizeof(f64) * n);
   for (i64 i = 0; i < n; ++i) {
-    f64 s = x[i];
+    f64 s = b[i];
     for (i64 k = 0; k < i; ++k) {
       s -= LU[i * n + k] * x[k];
     }
@@ -867,18 +871,8 @@ void sdsge_lu_solve_vec(const f64 *SDSGE_RESTRICT LU,
     lu_solve_vec_getrf(LU, piv, b, x, n);
     return;
   }
-  memcpy(x, b, sizeof(f64) * n);
-  for (i64 k = 0; k < n; ++k) {
-    i64 pk = piv[k];
-    if (pk != k) {
-      f64 tmp = x[k];
-      x[k] = x[pk];
-      x[pk] = tmp;
-    }
-  }
-
-  for (i64 i = 1; i < n; ++i) {
-    f64 s = x[i];
+  for (i64 i = 0; i < n; ++i) {
+    f64 s = b[piv[i]];
     for (i64 k = 0; k < i; ++k) {
       s -= LU[i * n + k] * x[k];
     }

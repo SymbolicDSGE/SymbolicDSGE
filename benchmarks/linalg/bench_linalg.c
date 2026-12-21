@@ -16,7 +16,9 @@
  * Each data line is: kernel, n (or rowsxinnerxcols with --panel), work, output
  * checksum, then the per-call time in ns of each batch. A batch repeats the
  * call for at least T ns. --sizes replaces the square sweep; --panel times the
- * transposed products over the product of rows, inner, and cols instead. */
+ * transposed products over the product of rows, inner, and cols instead. The
+ * LU panel reads those three as order, solves per factorization, and
+ * right-hand sides. */
 
 #include "sdsge_blas.h"
 #include "sdsge_common.h"
@@ -428,6 +430,8 @@ static const kernel KERNELS[] = {
 typedef struct {
   i64 rows, inner, cols;
   f64 *A, *B, *C, *w;
+  f64 *M, *LU; /* rows-by-rows, pristine and working */
+  i64 *piv;
 } panel;
 
 static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
@@ -445,6 +449,11 @@ static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
     q->B[i] = uniform();
   for (i64 i = 0; i < rows * cols; ++i)
     q->C[i] = uniform();
+  q->M = malloc((size_t)(rows * rows) * sizeof(f64));
+  q->LU = malloc((size_t)(rows * rows) * sizeof(f64));
+  q->piv = malloc((size_t)rows * sizeof(i64));
+  for (i64 i = 0; i < rows * rows; ++i)
+    q->M[i] = uniform();
 }
 
 static void panel_free(panel *q) {
@@ -452,6 +461,9 @@ static void panel_free(panel *q) {
   free(q->B);
   free(q->C);
   free(q->w);
+  free(q->M);
+  free(q->LU);
+  free(q->piv);
 }
 
 static f64 p_matmul_abt(panel *q, f64 *t) {
@@ -472,6 +484,23 @@ static f64 p_matmul_abt_acc(panel *q, f64 *t) {
   return checksum(q->w, q->rows * q->cols);
 }
 
+/* One factorization of M(n,n) against `inner` solves of C(n,m) into w(n,m),
+ * the shape the nD callers run. The cost per solve is the slope across inner,
+ * which nets the factorization out without reading it off another kernel. */
+static void lu_solve_inner(panel *q) {
+  for (i64 s = 0; s < q->inner; ++s) {
+    sdsge_lu_solve(q->LU, q->piv, q->C, q->w, q->rows, q->cols);
+  }
+}
+
+static f64 p_lu_solve_mat(panel *q, f64 *t) {
+  const i64 n = q->rows;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(q->LU, q->M, nn); sdsge_lu_factor_inplace(q->LU, q->piv, n);
+          lu_solve_inner(q));
+  return checksum(q->w, n * q->cols);
+}
+
 typedef struct {
   const char *name;
   const char *threshold;
@@ -481,6 +510,7 @@ typedef struct {
 static const panel_kernel PANEL_KERNELS[] = {
     {"matmul_abt", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt},
     {"matmul_abt_acc", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt_acc},
+    {"lu_solve_mat", "SDSGE_LAPACK_LU_ORDER", p_lu_solve_mat},
 };
 
 #define N_PANEL_KERNELS (sizeof(PANEL_KERNELS) / sizeof(PANEL_KERNELS[0]))
