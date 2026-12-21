@@ -37,7 +37,7 @@ static void ss_dogleg(const f64 *SDSGE_RESTRICT j, const f64 *SDSGE_RESTRICT lu,
    * same products; here through its LU factors. */
 
   /* Gauss-Newton direction, accepted when it fits the radius. */
-  sdsge_lu_solve(lu, piv, r, x, n, 1);
+  sdsge_lu_solve_vec(lu, piv, r, x, n);
   f64 qnorm = 0.0;
   for (i64 k = 0; k < n; ++k) {
     qnorm += (diag[k] * x[k]) * (diag[k] * x[k]);
@@ -349,7 +349,7 @@ static i64 ss_newton(sdsge_residual_fn residual, const f64 *SDSGE_RESTRICT par,
         return SDSGE_SS_SINGULAR;
       }
     }
-    sdsge_lu_solve(b, piv, r, dx, n, 1);
+    sdsge_lu_solve_vec(b, piv, r, dx, n);
     sdsge_vsub(x, dx, x, n);
   }
   return SDSGE_SS_NO_CONVERGE;
