@@ -6,7 +6,7 @@
 
 #include "second_order.h"
 #include "../_common/sdsge_blas.h"   /* dgees */
-#include "../_common/sdsge_linalg.h" /* sdsge_matmul, LU */
+#include "../_common/sdsge_linalg.h" /* matmuls, LU */
 #include <string.h>                  /* memcpy */
 
 #define SDSGE_SO_LWORK_PER_N 64
@@ -36,25 +36,8 @@ static void sdsge_contract2(const f64 *SDSGE_RESTRICT f_xx,
                             f64 *SDSGE_RESTRICT arena,
                             f64 *SDSGE_RESTRICT out) {
   for (i64 i = 0; i < n; ++i) {
-    const f64 *SDSGE_RESTRICT fi = f_xx + i * nz * nz;
-    for (i64 u = 0; u < nz; ++u) {
-      for (i64 q = 0; q < cr; ++q) {
-        f64 s = 0.0;
-        for (i64 v = 0; v < nz; ++v) {
-          s += fi[u * nz + v] * zr[v * cr + q];
-        }
-        arena[u * cr + q] = s;
-      }
-    }
-    for (i64 p = 0; p < cl; ++p) {
-      for (i64 q = 0; q < cr; ++q) {
-        f64 s = 0.0;
-        for (i64 u = 0; u < nz; ++u) {
-          s += zl[u * cl + p] * arena[u * cr + q];
-        }
-        out[i * cl * cr + p * cr + q] = s;
-      }
-    }
+    sdsge_matmul(f_xx + i * nz * nz, zr, arena, nz, nz, cr);
+    sdsge_matmul_atb(zl, arena, out + i * cl * cr, nz, cl, cr);
   }
 }
 
