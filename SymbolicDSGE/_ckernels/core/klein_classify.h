@@ -33,34 +33,27 @@ static inline void klein_fill_eig(const c128 *SDSGE_RESTRICT s,
   }
 }
 
-static inline void klein_fill_eye(c128 *SDSGE_RESTRICT eye, const i64 n) {
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < n; ++j) {
-      eye[i * n + j] = c128_make(i == j ? 1.0 : 0.0, 0.0);
-    }
-  }
-}
-
-/* z11 (row-major, out of a column-major z) and z11i = z11^-1 for the leading
- * n_s block. OK when the rule can be read off it, INFINITE_ROOT when a selected
+/* z11 (row-major, out of a column-major z) and its LU, for the leading n_s
+ * block. OK when the rule can be read off it, INFINITE_ROOT when a selected
  * root is not finite, RANK_FAIL when z11 is singular or its inverse carries no
  * digits.
  *
- * `eye` arrives prefilled as identity. */
-i64 klein_z11_pair(const c128 *SDSGE_RESTRICT s, const c128 *SDSGE_RESTRICT z,
-                   const i64 nd, const i64 n_s, c128 *SDSGE_RESTRICT z11,
-                   c128 *SDSGE_RESTRICT z11i, c128 *SDSGE_RESTRICT tmp,
-                   const c128 *SDSGE_RESTRICT eye, i64 *SDSGE_RESTRICT piv,
-                   f64 *SDSGE_RESTRICT rcond);
+ * z11lu takes the factorization and piv its pivots, both read by the rule step.
+ * `work` wants 6*n_s f64 for the condition estimate. */
+i64 klein_z11_factor(const c128 *SDSGE_RESTRICT s, const c128 *SDSGE_RESTRICT z,
+                     const i64 nd, const i64 n_s, c128 *SDSGE_RESTRICT z11,
+                     c128 *SDSGE_RESTRICT z11lu, i64 *SDSGE_RESTRICT piv,
+                     f64 *SDSGE_RESTRICT work, f64 *SDSGE_RESTRICT rcond);
 
 /* Scratch for klein_reorder_argmax: the pristine s/t/z it restores each
- * candidate from, and the candidate's own z11 pair. */
+ * candidate from, and the candidate's own z11, LU, and pivots. */
 arena_size klein_classify_arena_size(i64 nd, i64 n_s);
 
 /* Best-conditioned leading n_s block over the single swaps of the sdim stable
  * roots, by ztgexc. Assumes sdim > n_s; the caller owns that branch. Leaves
- * s/t/z in the winning configuration with z11/z11i holding its pair, and
- * returns the unsearched block's verdict when nothing beats it.
+ * s/t/z in the winning configuration with z11/z11lu/piv holding its
+ * factorization, and returns the unsearched block's verdict when nothing beats
+ * it.
  *
  * The swap that evicts leading slot k for excess slot j is two exchanges, both
  * landing on n_s: one call only ever reaches slot n_s, since the blocks it
@@ -68,9 +61,8 @@ arena_size klein_classify_arena_size(i64 nd, i64 n_s);
 i64 klein_reorder_argmax(c128 *SDSGE_RESTRICT s, c128 *SDSGE_RESTRICT t,
                          c128 *SDSGE_RESTRICT z, const i64 nd, const i64 n_s,
                          const i64 sdim, c128 *SDSGE_RESTRICT z11,
-                         c128 *SDSGE_RESTRICT z11i, c128 *SDSGE_RESTRICT tmp,
-                         const c128 *SDSGE_RESTRICT eye,
-                         i64 *SDSGE_RESTRICT piv, f64 *SDSGE_RESTRICT arena);
+                         c128 *SDSGE_RESTRICT z11lu, i64 *SDSGE_RESTRICT piv,
+                         f64 *SDSGE_RESTRICT arena);
 
 #define SDSGE_KLEIN_OK 0
 #define SDSGE_KLEIN_RANK_FAIL -301

@@ -30,8 +30,8 @@ from SymbolicDSGE._ckernels.core._solve_errors import SolveStatus
 
 OK = 0
 
-#: The gate in ``klein_z11_pair``: an inverse carrying no digits is a rank
-#: failure rather than a bad score.
+#: The gate in ``klein_z11_factor``: a condition estimate carrying no digits is
+#: a rank failure rather than a bad score.
 RCOND_FLOOR = 1e-9
 
 LAM = [0.9, 0.5, -0.3, 0.1, 2.5]
@@ -72,7 +72,7 @@ def _norm1(a):
 
 
 def _score(z, n_s, cols):
-    """The verdict of ``klein_z11_pair`` in numpy: zero for all it rejects."""
+    """The verdict of ``klein_z11_factor`` in numpy: zero for all it rejects."""
     z11 = z[:n_s][:, list(cols)]
     with np.errstate(all="ignore"):
         try:
@@ -142,7 +142,7 @@ def test_a_singular_baseline_is_rescued_by_an_exchange():
     n_s, sdim = 2, 4
 
     # Where the ordering out of the QZ leaves us: no rule to read off at all.
-    rc_base, _, _, rcond_base = klein_z11(s, z, n_s)
+    rc_base, _, rcond_base = klein_z11(s, z, n_s)
     assert rc_base == SolveStatus.RANK_FAIL
     assert rcond_base == 0.0
 
@@ -161,10 +161,12 @@ def test_a_singular_baseline_is_rescued_by_an_exchange():
     assert scores[(2, 3)] == 0.0
     assert scores[(2, 4)] == 0.0
 
-    # The pair builder and the search agree on what won.
-    rc_win, _, _, rcond_win = klein_z11(s_out, z_out, n_s)
+    # The factor builder and the search agree on what won. zgecon estimates the
+    # inverse's norm from below, so its rcond never lands under the exact one,
+    # and the cap is the slack the estimator is allowed to leave.
+    rc_win, _, rcond_win = klein_z11(s_out, z_out, n_s)
     assert rc_win == OK
-    np.testing.assert_allclose(rcond_win, best, rtol=1e-10)
+    assert best * (1 - 1e-10) <= rcond_win <= best * 3.0
 
 
 def test_nothing_viable_keeps_the_baseline_verdict():

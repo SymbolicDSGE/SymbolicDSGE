@@ -5,16 +5,17 @@
  */
 
 #include "klein_solve.h"
+#include "../_common/sdsge_blas.h"    /* ztrsm, zgetrs */
 #include "../_common/sdsge_complex.h" /* c128_* */
 #include "../_common/sdsge_linalg.h"  /* sdsge_matmul */
 #include "bicomplex_hessian.h"        /* sdsge_bicomplex_hessian */
 #include "core.h"                     /* sdsge_assemble_transition */
-#include "klein_classify.h"           /* klein_z11_pair, klein_reorder_argmax */
-#include "klein_preproc.h"            /* klein_preproc */
-#include "klein_qz.h"                 /* klein_qz */
-#include "second_order.h"             /* sdsge_second_order */
-#include "steady_state.h"             /* sdsge_steady_state_solve */
-#include <string.h>                   /* memcpy */
+#include "klein_classify.h" /* klein_z11_factor, klein_reorder_argmax */
+#include "klein_preproc.h"  /* klein_preproc */
+#include "klein_qz.h"       /* klein_qz */
+#include "second_order.h"   /* sdsge_second_order */
+#include "steady_state.h"   /* sdsge_steady_state_solve */
+#include <string.h>         /* memcpy */
 
 /* Real pencil (row-major) -> complex Schur input (column-major), widened. */
 static inline void sdsge_to_complex_colmajor(const f64 *SDSGE_RESTRICT a,
@@ -61,11 +62,11 @@ static inline i64 sdsge_solve1_fp_reserve(const i64 n_state, const i64 n_ctrl) {
   return 2 * (n_ctrl * n_state + n_state * n_state);
 }
 
-/* Scratch for klein_rule_from_schur (z21, s11, t11, dyn) plus the pivots it
- * shares with the classify half. Declared rather than left to fit under the
- * classify entry, which is the larger of the two only by coincidence. */
-static inline arena_size sdsge_rule_arena_size(const i64 n_s, const i64 n_cs) {
-  return make_sizer(2 * (n_cs * n_s + 3 * n_s * n_s), n_s /* LU pivots */);
+/* Scratch for klein_rule_from_schur (s11, t11). Declared rather than left to
+ * fit under the classify entry, which is the larger of the two only by
+ * coincidence. */
+static inline arena_size sdsge_rule_arena_size(const i64 n_s) {
+  return make_sizer(2 * (2 * n_s * n_s), 0);
 }
 
 /* Stage max only. The reserve is added once by the public sizers, so it is
@@ -83,8 +84,7 @@ static inline arena_size sdsge_pencil_stage_arena(const i64 n_var,
                   + 2 * nd * nd     /* E, D */
                   + 2 * (nd * n_state + n_state * n_state) /* complex gx, hx */
                   + nd * n_state + n_state * n_state       /* real gx, hx */
-                  + 4 * n_state * n_state /* complex z11, z11i */
-                  + 4 * n_state * n_state /* complex tmp, eye */
+                  + 4 * n_state * n_state /* complex z11, z11lu */
                   + n_var * n_state       /* ghx */
                   + n_var * n_var         /* amat */
                   + n_var * n_state       /* C@gx, then the static rhs */
@@ -93,7 +93,7 @@ static inline arena_size sdsge_pencil_stage_arena(const i64 n_var,
       n_var, n_var, n_var > n_exog ? n_var : n_exog);
   arena_size tail = sdsge_max_arena(rot, klein_qz_arena_size(nd));
   tail = sdsge_max_arena(tail, klein_classify_arena_size(nd, n_state));
-  tail = sdsge_max_arena(tail, sdsge_rule_arena_size(n_state, nd));
+  tail = sdsge_max_arena(tail, sdsge_rule_arena_size(n_state));
   return make_sizer(own + tail.n_float, tail.n_int + n_var + nd);
 }
 
@@ -157,23 +157,21 @@ i64 sdsge_klein_linearize(const klein_spec *spec, sdsge_solve1 *out, f64 *arena,
   return SDSGE_KLEIN_SOLVE_OK;
 }
 
-/* f and p from the chosen Schur form and its z11 pair, row-major throughout.
- * No return code: every way this can fail is already decided upstream. s11 is
- * the leading block of an upper triangular S, so partial pivoting picks its own
- * diagonal, and klein_root_finite has already rejected a near-zero one; the LU
- * cannot report singular. Takes n_cs*n_s + 3*n_s*n_s c128 off `arena`. */
+/* f and p from the chosen Schur form and z11's factorization, row-major
+ * throughout. No return code: every way this can fail is already decided
+ * upstream. s11 is the leading block of an upper triangular S, which the
+ * triangular solve takes as it stands, and klein_root_finite has already
+ * rejected a near-zero diagonal. Takes 2*n_s*n_s c128 off `arena`. */
 static void klein_rule_from_schur(
     const c128 *SDSGE_RESTRICT s, const c128 *SDSGE_RESTRICT t,
     const c128 *SDSGE_RESTRICT z, const i64 n_s, const i64 n_cs,
-    const c128 *SDSGE_RESTRICT z11, const c128 *SDSGE_RESTRICT z11i,
-    c128 *SDSGE_RESTRICT f, c128 *SDSGE_RESTRICT p, i64 *SDSGE_RESTRICT piv,
-    f64 *SDSGE_RESTRICT arena) {
+    const c128 *SDSGE_RESTRICT z11, const c128 *SDSGE_RESTRICT z11lu,
+    const i64 *SDSGE_RESTRICT piv, c128 *SDSGE_RESTRICT f,
+    c128 *SDSGE_RESTRICT p, f64 *SDSGE_RESTRICT arena) {
   const i64 N = n_s + n_cs;
   const i64 ssq = n_s * n_s;
-  c128 *z21 = (c128 *)arena;
-  c128 *s11 = z21 + n_cs * n_s;
+  c128 *s11 = (c128 *)arena;
   c128 *t11 = s11 + ssq;
-  c128 *dyn = t11 + ssq;
 
   for (i64 i = 0; i < n_s; ++i) {
     for (i64 j = 0; j < n_s; ++j) {
@@ -181,20 +179,30 @@ static void klein_rule_from_schur(
       t11[i * n_s + j] = t[i * N + j];
     }
   }
+  /* z21 is read straight into f, which the right solve then overwrites. */
   for (i64 i = 0; i < n_cs; ++i) {
     for (i64 j = 0; j < n_s; ++j) {
-      z21[i * n_s + j] = z[(n_s + i) * N + j];
+      f[i * n_s + j] = z[(n_s + i) * N + j];
     }
   }
 
-  c128_lu_factor_inplace(s11, piv, n_s);
-  c128_lu_solve(s11, piv, t11, dyn, n_s, n_s);
+  /* dyn = s11^-1 t11, onto t11. */
+  const c128 one = c128_make(1.0, 0.0);
+  sdsgeob_cblas_ztrsm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans,
+                      CblasNonUnit, (blasint)n_s, (blasint)n_s, &one, s11,
+                      (blasint)n_s, t11, (blasint)n_s);
+  c128_matmul(z11, t11, n_s, n_s, n_s, p);
 
-  c128_matmul(z21, z11i, n_cs, n_s, n_s, f);
-  /* s11 is dead past the solve, so it carries z11 @ dyn into the second half.
-   */
-  c128_matmul(z11, dyn, n_s, n_s, n_s, s11);
-  c128_matmul(s11, z11i, n_s, n_s, n_s, p);
+  /* f = z21 z11^-1 and p = (z11 dyn) z11^-1 are right solves against z11, so
+   * they transpose into left solves against the z11^T zgetrf factored. A
+   * row-major buffer of n_s columns is that transpose already, which is what
+   * lets both run in place with ldb = n_s and the column count as nrhs. */
+  const char trans = 'N';
+  const int n32 = (int)n_s, ncs32 = (int)n_cs;
+  const lapack_int *ipiv = (const lapack_int *)piv;
+  int info = 0;
+  sdsgeob_zgetrs_(&trans, &n32, &ncs32, z11lu, &n32, ipiv, f, &n32, &info, 1);
+  sdsgeob_zgetrs_(&trans, &n32, &n32, z11lu, &n32, ipiv, p, &n32, &info, 1);
 }
 
 /* Scratch for the pencil half, past the f/p reserve. Held flat rather than
@@ -234,15 +242,13 @@ i64 sdsge_klein_from_pencil(const klein_spec *spec, sdsge_solve1 *out,
   f64 *gx = (f64 *)(hx_c + nspred * nspred);
   f64 *hx = gx + nsfwrd * nspred;
   c128 *z11 = (c128 *)(hx + nspred * nspred);
-  c128 *z11i = z11 + nspred * nspred;
-  c128 *tmp = z11i + nspred * nspred; /* the z11 LU runs on a copy */
-  c128 *eye = tmp + nspred * nspred;
-  f64 *ghx = (f64 *)(eye + nspred * nspred);
+  c128 *z11lu = z11 + nspred * nspred; /* z11's LU; z11 outlives it */
+  f64 *ghx = (f64 *)(z11lu + nspred * nspred);
   f64 *amat = ghx + n * nspred;
   f64 *work = amat + n * n; /* n by nspred: C@gx, then the static RHS */
   f64 *ghu = work + n * nspred;
   f64 *stage = ghu + n * ne;
-  i64 *piv = iarena; /* shared by the z11 pair, the rule's s11, and amat */
+  i64 *piv = iarena; /* z11's pivots into the rule step, then amat's own */
 
   memcpy(a_rot, out->a_real, n * n * sizeof(f64));
   memcpy(b_rot, out->b_real, n * n * sizeof(f64));
@@ -284,15 +290,14 @@ i64 sdsge_klein_from_pencil(const klein_spec *spec, sdsge_solve1 *out,
    * choice among several, so take the best-conditioned one it can reach by a
    * single swap. Estimation clears `reorder` and keeps the QZ's own: an
    * indeterminate draw is rejected either way. */
-  klein_fill_eye(eye, nspred);
   f64 rcond = 0.0;
   i64 rc;
   if (sdim > nspred && spec->reorder) {
     rc = klein_reorder_argmax(out->s, out->t, out->z, nd, nspred, sdim, z11,
-                              z11i, tmp, eye, piv, stage);
+                              z11lu, piv, stage);
   } else {
-    rc = klein_z11_pair(out->s, out->z, nd, nspred, z11, z11i, tmp, eye, piv,
-                        &rcond);
+    rc = klein_z11_factor(out->s, out->z, nd, nspred, z11, z11lu, piv, stage,
+                          &rcond);
   }
 
   /* After any reorder, so eig[i] still names the root in slot i. */
@@ -308,8 +313,8 @@ i64 sdsge_klein_from_pencil(const klein_spec *spec, sdsge_solve1 *out,
   }
   out->stab = (sdim > nspred);
 
-  klein_rule_from_schur(out->s, out->t, out->z, nspred, nsfwrd, z11, z11i, gx_c,
-                        hx_c, piv, stage);
+  klein_rule_from_schur(out->s, out->t, out->z, nspred, nsfwrd, z11, z11lu, piv,
+                        gx_c, hx_c, stage);
   sdsge_real_part(gx_c, gx, nsfwrd * nspred);
   sdsge_real_part(hx_c, hx, nspred * nspred);
 
