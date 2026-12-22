@@ -43,28 +43,20 @@ static void sdsge_contract2(const f64 *SDSGE_RESTRICT f_xx,
 
 /* out(n, cl*cr)[j, p*cr + q] = sum_{k,l} X[j,k,l] L[k,p] R[l,q], the
  * A_times_B_kronecker_C of the .m. */
+static arena_size sdsge_kron_right_arena_size(const i64 n, const i64 nl,
+                                              const i64 cr) {
+  return make_sizer(n * nl * cr, 0);
+}
+
 static void sdsge_kron_right(const f64 *SDSGE_RESTRICT x,
                              const f64 *SDSGE_RESTRICT l_mat, const i64 nl,
                              const i64 cl, const f64 *SDSGE_RESTRICT r_mat,
                              const i64 nr, const i64 cr, const i64 n,
+                             f64 *SDSGE_RESTRICT arena,
                              f64 *SDSGE_RESTRICT out) {
+  sdsge_matmul(x, r_mat, arena, n * nl, nr, cr);
   for (i64 j = 0; j < n; ++j) {
-    const f64 *SDSGE_RESTRICT xj = x + j * nl * nr;
-    for (i64 p = 0; p < cl; ++p) {
-      for (i64 q = 0; q < cr; ++q) {
-        f64 s = 0.0;
-        for (i64 k = 0; k < nl; ++k) {
-          const f64 lk = l_mat[k * cl + p];
-          if (lk == 0.0) {
-            continue;
-          }
-          for (i64 m = 0; m < nr; ++m) {
-            s += xj[k * nr + m] * lk * r_mat[m * cr + q];
-          }
-        }
-        out[j * cl * cr + p * cr + q] = s;
-      }
-    }
+    sdsge_matmul_atb(l_mat, arena + j * nl * cr, out + j * cl * cr, nl, cl, cr);
   }
 }
 
@@ -451,8 +443,10 @@ arena_size sdsge_second_order_arena_size(const i64 n, const i64 nx,
                                     n /* A's pivots */);
   const arena_size kron = sdsge_kron2_arena_size(n, nx);
   const arena_size contract = sdsge_contract2_arena_size(nz, nx > ne ? nx : ne);
+  const arena_size kron_r = sdsge_kron_right_arena_size(n, nx, ne);
 
-  return add_arena(own, sdsge_max_arena(kron, contract));
+  return add_arena(own,
+                   sdsge_max_arena(kron, sdsge_max_arena(contract, kron_r)));
 }
 
 i64 sdsge_second_order(
@@ -591,7 +585,7 @@ i64 sdsge_second_order(
 
   /* --- ghxu: A X = -f_xx (zx (x) zu) - B ghxx (hx (x) bu) ----------------- */
   sdsge_contract2(f_xx, zx, nx, zu, ne, n, nz, work, rhs);
-  sdsge_kron_right(ghxx, hx, nx, nx, bx, nx, ne, n, kron);
+  sdsge_kron_right(ghxx, hx, nx, nx, bx, nx, ne, n, work, kron);
   for (i64 i = 0; i < n; ++i) {
     for (i64 col = 0; col < nxu; ++col) {
       f64 s = 0.0;
@@ -611,7 +605,7 @@ i64 sdsge_second_order(
 
   /* --- ghuu: A X = -f_xx (zu (x) zu) - B ghxx (bu (x) bu) ----------------- */
   sdsge_contract2(f_xx, zu, ne, zu, ne, n, nz, work, rhs);
-  sdsge_kron_right(ghxx, bx, nx, ne, bx, nx, ne, n, kron);
+  sdsge_kron_right(ghxx, bx, nx, ne, bx, nx, ne, n, work, kron);
   for (i64 i = 0; i < n; ++i) {
     for (i64 col = 0; col < nuu; ++col) {
       f64 s = 0.0;
