@@ -76,3 +76,36 @@ def test_native_second_order_matches_numpy(model_path):
         _BLOCKS, second_order(*args), _solve_second_order_numpy(*args)
     ):
         np.testing.assert_allclose(native, ref, rtol=0.0, atol=1e-12, err_msg=name)
+
+
+def _synthetic(n, nx, ne, seed):
+    """Unstructured inputs with complex pairs in both hx and A^-1 B."""
+    rng = np.random.default_rng(seed)
+    hx = rng.standard_normal((nx, nx))
+    hx *= 0.9 / np.abs(np.linalg.eigvals(hx)).max()
+    gx = rng.standard_normal((n - nx, nx))
+    a = 0.5 * rng.standard_normal((n, n)) / np.sqrt(n)
+    b = rng.standard_normal((n, n)) / np.sqrt(n) + 2.0 * np.eye(n)
+    nz = 3 * n + ne
+    f_xx = rng.standard_normal((n, nz, nz))
+    f_xx = 0.5 * (f_xx + f_xx.transpose(0, 2, 1))
+    bu = rng.standard_normal((n, ne))
+    return a, b, f_xx, gx, hx, bu, np.eye(ne), nx
+
+
+def test_native_second_order_complex_spectra_matches_numpy():
+    """No model fixture has 2x2 Schur blocks in both factors of the ghxx system,
+    which is the widest group the recursion solves."""
+    args = _synthetic(8, 5, 3, seed=0)
+    a, b, _, gx, hx, _, _, nx = args
+    amat = -b.copy()
+    amat[:, :nx] += a @ np.vstack([hx, gx])
+    m_eig = np.linalg.eigvals(np.linalg.solve(amat, a))
+    hx_eig = np.linalg.eigvals(hx)
+    assert (m_eig.imag > 0).sum() >= 1
+    assert (hx_eig.imag > 0).sum() >= 2
+
+    for name, native, ref in zip(
+        _BLOCKS, second_order(*args), _solve_second_order_numpy(*args)
+    ):
+        np.testing.assert_allclose(native, ref, rtol=0.0, atol=1e-12, err_msg=name)

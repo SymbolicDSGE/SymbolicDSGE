@@ -56,5 +56,6 @@ i64 sdsge_second_order(const f64 *SDSGE_RESTRICT a, const f64 *SDSGE_RESTRICT b,
 #define SDSGE_SECOND_ORDER_OK 0
 #define SDSGE_SECOND_ORDER_SINGULAR -801 /* Sylvester or cross-block system */
 #define SDSGE_SECOND_ORDER_RISK -802     /* risk-correction system singular */
+#define SDSGE_SECOND_ORDER_SCHUR -803    /* dgees info != 0 */
 
 #endif /* SDSGE_SECOND_ORDER_H */

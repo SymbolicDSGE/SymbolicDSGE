@@ -24,6 +24,7 @@ cdef extern from "klein_solve.h":
 cdef extern from "second_order.h":
     int SDSGE_SECOND_ORDER_SINGULAR
     int SDSGE_SECOND_ORDER_RISK
+    int SDSGE_SECOND_ORDER_SCHUR
 
 
 cdef extern from "steady_state.h":
@@ -56,3 +57,4 @@ class SolveStatus(IntEnum):
 
     SECOND_ORDER_SINGULAR = SDSGE_SECOND_ORDER_SINGULAR
     SECOND_ORDER_RISK = SDSGE_SECOND_ORDER_RISK
+    SECOND_ORDER_SCHUR = SDSGE_SECOND_ORDER_SCHUR

@@ -156,6 +156,11 @@ _FAILURES: dict[SolveStatus, tuple[type[SolveError], str]] = {
         SecondOrderError,
         "Risk-correction terms cannot be recovered: risk system is singular.",
     ),
+    SolveStatus.SECOND_ORDER_SCHUR: (
+        SecondOrderError,
+        "Quadratic terms cannot be recovered: the Schur decomposition of the "
+        "second-order system failed.",
+    ),
 }
 
 
