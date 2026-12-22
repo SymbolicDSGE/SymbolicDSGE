@@ -23,6 +23,13 @@
  * differentiation variable, so its second derivative is zero. It reaches the
  * result only through zx's identity block. */
 
+/* memcpy that tolerates the NULL the wrapper passes for an empty block. */
+static void sdsge_so_copy(f64 *SDSGE_RESTRICT dst,
+                          const f64 *SDSGE_RESTRICT src, const i64 count) {
+  if (count > 0)
+    memcpy(dst, src, (size_t)count * sizeof(f64));
+}
+
 /* out(n, cl*cr)[i, p*cr + q] = sum_{u,v} f_xx[i,u,v] Zl[u,p] Zr[v,q].
  * `arena` is nz*cr scratch, reused per equation. */
 static arena_size sdsge_contract2_arena_size(const i64 nz, const i64 cr) {
@@ -93,7 +100,7 @@ static i64 sdsge_qt_blocks(const f64 *SDSGE_RESTRICT S, const i64 n,
  * place on V. Returns SDSGE_SECOND_ORDER_SINGULAR on failure. */
 static arena_size sdsge_qt_sylv_group_arena_size(const i64 n, const i64 w) {
   const i64 m = 2 * w;
-  return make_sizer(m * m + 2 * m + n * w, m);
+  return make_sizer(m * m + 2 * m + n * w + w, m);
 }
 
 static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
@@ -103,6 +110,7 @@ static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
                                i64 *SDSGE_RESTRICT iarena) {
   f64 *sys = arena;
   f64 *Ub = arena + 4 * w * w + 4 * w;
+  f64 *tail = Ub + n * w;
   for (i64 b = 0; b < nb; ++b) {
     const i64 i0 = blk[b];
     const i64 p = blk[b + 1] - i0; /* 1 or 2 */
@@ -113,18 +121,10 @@ static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
     /* rhs: the block's own rows of V, less S's columns ahead of the block
      * against the cached Ub. */
     for (i64 r = 0; r < p; ++r) {
-      const f64 *Sr = S + (i0 + r) * n;
       f64 *dst = rhs + r * w;
+      sdsge_matvec_atb(Ub, S + (i0 + r) * n, tail, i0, w);
       for (i64 c = 0; c < w; ++c)
-        dst[c] = V[(i0 + r) * w + c];
-      for (i64 k = 0; k < i0; ++k) {
-        const f64 s = Sr[k];
-        if (s == 0.0)
-          continue;
-        const f64 *uk = Ub + k * w;
-        for (i64 c = 0; c < w; ++c)
-          dst[c] -= s * uk[c];
-      }
+        dst[c] = V[(i0 + r) * w + c] - tail[c];
     }
 
     /* (I_m + (S_block (x) B^T)) vec = rhs, with vec taken row-major over (row
@@ -431,7 +431,7 @@ arena_size sdsge_second_order_arena_size(const i64 n, const i64 nx,
   const i64 wide =
       nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
   const arena_size own = make_sizer(n * nx             /* ghx */
-                                        + 2 * n * n    /* A, Bm */
+                                        + n * n        /* A */
                                         + n * n        /* LU copy */
                                         + nz * nx      /* zx */
                                         + 2 * nz * ne  /* zu, zlead */
@@ -468,12 +468,12 @@ i64 sdsge_second_order(
    * anything forward. Row-major puts them at the head of bu. */
   const f64 *bx = bu;
 
+  const f64 *bmat = a;
+
   f64 *SDSGE_RESTRICT p = arena;
   f64 *SDSGE_RESTRICT ghx = p;
   p += n * nx;
   f64 *SDSGE_RESTRICT amat = p;
-  p += n * n;
-  f64 *SDSGE_RESTRICT bmat = p;
   p += n * n;
   f64 *SDSGE_RESTRICT lu = p;
   p += n * n;
@@ -501,18 +501,13 @@ i64 sdsge_second_order(
 
   /* ghx stacked over the canonical order: the states lead, so hx sits on top of
    * gx and the two are contiguous views of one policy. */
-  for (i64 i = 0; i < nx * nx; ++i) {
-    ghx[i] = hx[i];
-  }
-  for (i64 i = 0; i < ny * nx; ++i) {
-    ghx[nx * nx + i] = gx[i];
-  }
+  sdsge_so_copy(ghx, hx, nx * nx);
+  sdsge_so_copy(ghx + nx * nx, gx, ny * nx);
 
   /* A = dF/dy_t, with the lead's own state dependence folded into the state
    * columns; B = dF/dy_{t+1}. klein_preproc negates the cur sweep. */
   for (i64 i = 0; i < n * n; ++i) {
     amat[i] = -b[i];
-    bmat[i] = a[i];
   }
   sdsge_matmul(a, ghx, nnx, n, n, nx);
   for (i64 i = 0; i < n; ++i) {
@@ -530,17 +525,8 @@ i64 sdsge_second_order(
   for (i64 i = 0; i < nx; ++i) {
     zx[(lag + i) * nx + i] = 1.0;
   }
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < nx; ++j) {
-      zx[(cur + i) * nx + j] = ghx[i * nx + j];
-    }
-  }
-  sdsge_matmul(ghx, hx, nnx, n, nx, nx);
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < nx; ++j) {
-      zx[(lead + i) * nx + j] = nnx[i * nx + j];
-    }
-  }
+  sdsge_so_copy(zx + cur * nx, ghx, n * nx);
+  sdsge_matmul(ghx, hx, zx + lead * nx, n, nx, nx);
 
   /* zu = dz/du: nothing lagged moves, the current block is the impact, the lead
    * block carries it forward, and the innovation block is the identity. */
@@ -548,26 +534,15 @@ i64 sdsge_second_order(
     zu[i] = 0.0;
     zlead[i] = 0.0;
   }
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < ne; ++j) {
-      zu[(cur + i) * ne + j] = bu[i * ne + j];
-      zlead[(lead + i) * ne + j] = bu[i * ne + j];
-    }
-  }
-  sdsge_matmul(ghx, bx, rhs, n, nx, ne); /* ghx @ bx, staged in rhs */
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < ne; ++j) {
-      zu[(lead + i) * ne + j] = rhs[i * ne + j];
-    }
-  }
+  sdsge_so_copy(zu + cur * ne, bu, n * ne);
+  sdsge_so_copy(zlead + lead * ne, bu, n * ne);
+  sdsge_matmul(ghx, bx, zu + lead * ne, n, nx, ne);
   for (i64 i = 0; i < ne; ++i) {
     zu[(eps + i) * ne + i] = 1.0;
   }
 
   /* A is the coefficient of every block, so it factors once. */
-  for (i64 i = 0; i < n * n; ++i) {
-    lu[i] = amat[i];
-  }
+  sdsge_so_copy(lu, amat, n * n);
   if (sdsge_lu_factor_inplace(lu, iarena, n) != SDSGE_LU_SUCCESS) {
     return SDSGE_SECOND_ORDER_SINGULAR;
   }
@@ -586,82 +561,50 @@ i64 sdsge_second_order(
   /* --- ghxu: A X = -f_xx (zx (x) zu) - B ghxx (hx (x) bu) ----------------- */
   sdsge_contract2(f_xx, zx, nx, zu, ne, n, nz, work, rhs);
   sdsge_kron_right(ghxx, hx, nx, nx, bx, nx, ne, n, work, kron);
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 col = 0; col < nxu; ++col) {
-      f64 s = 0.0;
-      for (i64 j = 0; j < n; ++j) {
-        s += bmat[i * n + j] * kron[j * nxu + col];
-      }
-      rhs[i * nxu + col] = -rhs[i * nxu + col] - s;
-    }
-  }
-  sdsge_lu_solve(lu, iarena, rhs, sol, n, nxu);
+  sdsge_matmul_acc(bmat, kron, 1.0, rhs, n, n, nxu);
+  sdsge_lu_solve(lu, iarena, rhs, sol, n, nxu); /* -X */
   for (i64 i = 0; i < nx * nxu; ++i) {
-    hxu[i] = sol[i];
+    hxu[i] = -sol[i];
   }
   for (i64 i = 0; i < ny * nxu; ++i) {
-    gxu[i] = sol[nx * nxu + i];
+    gxu[i] = -sol[nx * nxu + i];
   }
 
   /* --- ghuu: A X = -f_xx (zu (x) zu) - B ghxx (bu (x) bu) ----------------- */
   sdsge_contract2(f_xx, zu, ne, zu, ne, n, nz, work, rhs);
   sdsge_kron_right(ghxx, bx, nx, ne, bx, nx, ne, n, work, kron);
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 col = 0; col < nuu; ++col) {
-      f64 s = 0.0;
-      for (i64 j = 0; j < n; ++j) {
-        s += bmat[i * n + j] * kron[j * nuu + col];
-      }
-      rhs[i * nuu + col] = -rhs[i * nuu + col] - s;
-    }
-  }
-  sdsge_lu_solve(lu, iarena, rhs, sol, n, nuu);
+  sdsge_matmul_acc(bmat, kron, 1.0, rhs, n, n, nuu);
   for (i64 i = 0; i < n * nuu; ++i) {
-    ghuu[i] = sol[i];
+    rhs[i] = -rhs[i];
   }
-  for (i64 i = 0; i < nx * nuu; ++i) {
-    huu[i] = sol[i];
-  }
-  for (i64 i = 0; i < ny * nuu; ++i) {
-    guu[i] = sol[nx * nuu + i];
-  }
+  sdsge_lu_solve(lu, iarena, rhs, ghuu, n, nuu);
+  sdsge_so_copy(huu, ghuu, nx * nuu);
+  sdsge_so_copy(guu, ghuu + nx * nuu, ny * nuu);
 
   /* --- ghs2: (A + B) X = -(B ghuu + f_xx (zlead (x) zlead)) vec(Q) ---------
    * The risk correction is the only block that reads the covariance rather than
    * its factor, and only the lead block of the Hessian enters: the term is the
    * expectation of next period's innovation. */
   sdsge_contract2(f_xx, zlead, ne, zlead, ne, n, nz, work, kron);
-  for (i64 i = 0; i < n; ++i) {
-    f64 acc = 0.0;
-    for (i64 col = 0; col < nuu; ++col) {
-      f64 s = kron[i * nuu + col];
-      for (i64 j = 0; j < n; ++j) {
-        s += bmat[i * n + j] * ghuu[j * nuu + col];
-      }
-      acc += s * q[col];
-    }
-    rhs[i] = -acc;
-  }
+  sdsge_matvec(kron, q, rhs, n, nuu);
+  sdsge_matvec(ghuu, q, sol, n, nuu);
+  sdsge_matvec_plus_vec(bmat, sol, rhs, kron, n, n);
   for (i64 i = 0; i < n * n; ++i) {
     lu[i] = amat[i] + bmat[i];
   }
   if (sdsge_lu_factor_inplace(lu, iarena, n) != SDSGE_LU_SUCCESS) {
     return SDSGE_SECOND_ORDER_RISK;
   }
-  sdsge_lu_solve_vec(lu, iarena, rhs, ghs2, n);
+  sdsge_lu_solve_vec(lu, iarena, kron, ghs2, n); /* -X */
   for (i64 i = 0; i < nx; ++i) {
-    hss[i] = ghs2[i];
+    hss[i] = -ghs2[i];
   }
   for (i64 i = 0; i < ny; ++i) {
-    gss[i] = ghs2[nx + i];
+    gss[i] = -ghs2[nx + i];
   }
 
   /* The split is a row cut at n_state: the states lead the canonical order. */
-  for (i64 i = 0; i < nx * nxx; ++i) {
-    hxx[i] = ghxx[i];
-  }
-  for (i64 i = 0; i < ny * nxx; ++i) {
-    gxx[i] = ghxx[nx * nxx + i];
-  }
+  sdsge_so_copy(hxx, ghxx, nx * nxx);
+  sdsge_so_copy(gxx, ghxx + nx * nxx, ny * nxx);
   return SDSGE_SECOND_ORDER_OK;
 }
