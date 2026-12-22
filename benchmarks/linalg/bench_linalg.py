@@ -14,8 +14,9 @@ faster at every larger size.
 over the product of ``--rows``, ``--inner``, and ``--cols``; the table and its
 crossover are per (rows, inner), across cols. ``lu_solve_mat`` and
 ``trmm_lower`` read the same three axes as order, repeats against one setup,
-and right-hand sides; their per-call cost is the slope across ``--inner``. ``--load`` formats a saved run
-instead of timing.
+and right-hand sides; their per-call cost is the slope across ``--inner``. The
+``gram`` kernels read rows as observations and cols as predictors. ``--load``
+formats a saved run instead of timing.
 """
 
 from __future__ import annotations

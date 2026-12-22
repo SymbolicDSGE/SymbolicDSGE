@@ -112,12 +112,9 @@ void sdsge_syrk_downdate(const f64 *P, const f64 *W, f64 *out, i64 n, i64 m);
 /* ---- Gram-matrix / normal-equation helpers (regression, diagnostics) ----
  */
 
-/* G(p,p) := X(n,p)^T X(n,p). Lower triangle accumulated row-by-row (matching
- * the numba xtx_xty summation order), then mirrored to full symmetric. */
+/* G(p,p) := X(n,p)^T X(n,p). Lower triangle accumulated row-by-row and mirrored
+ * to full symmetric. */
 void sdsge_gram(const f64 *X, f64 *G, i64 n, i64 p);
-
-/* g(p) := X(n,p)^T y(n) */
-void sdsge_gram_rhs(const f64 *X, const f64 *y, f64 *g, i64 n, i64 p);
 
 /* Solve the SPD system G(p,p) coef = g(p) via Cholesky. coef(p) is the output
  * (may alias g); scratch_L(p,p) holds the factor. Returns SDSGE_OK or

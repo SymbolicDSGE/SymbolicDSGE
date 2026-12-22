@@ -549,33 +549,25 @@ void sdsge_syrk_downdate(const f64 *SDSGE_RESTRICT P,
 
 void sdsge_gram(const f64 *SDSGE_RESTRICT X, f64 *SDSGE_RESTRICT G, i64 n,
                 i64 p) {
-  sdsge_zero_mat(G, p, p);
-  /* Lower triangle, accumulated row-by-row to match the numba xtx_xty
-   * order. */
-  for (i64 r = 0; r < n; ++r) {
-    const f64 *Xr = X + r * p;
-    for (i64 a = 0; a < p; ++a) {
-      f64 xra = Xr[a];
-      for (i64 b = 0; b <= a; ++b)
-        G[a * p + b] += xra * Xr[b];
+  if (n * p * p >= SDSGE_BLAS_GRAM_WORK) {
+    sdsgeob_cblas_dsyrk(CblasRowMajor, CblasLower, CblasTrans, (blasint)p,
+                        (blasint)n, 1.0, X, (blasint)p, 0.0, G, (blasint)p);
+  } else {
+    sdsge_zero_mat(G, p, p);
+    /* Lower triangle, accumulated row-by-row. */
+    for (i64 r = 0; r < n; ++r) {
+      const f64 *Xr = X + r * p;
+      for (i64 a = 0; a < p; ++a) {
+        f64 xra = Xr[a];
+        for (i64 b = 0; b <= a; ++b)
+          G[a * p + b] += xra * Xr[b];
+      }
     }
   }
   /* Mirror to full symmetric. */
   for (i64 a = 0; a < p; ++a)
     for (i64 b = 0; b < a; ++b)
       G[b * p + a] = G[a * p + b];
-}
-
-void sdsge_gram_rhs(const f64 *SDSGE_RESTRICT X, const f64 *SDSGE_RESTRICT y,
-                    f64 *SDSGE_RESTRICT g, i64 n, i64 p) {
-  for (i64 a = 0; a < p; ++a)
-    g[a] = 0.0;
-  for (i64 r = 0; r < n; ++r) {
-    const f64 *Xr = X + r * p;
-    f64 yr = y[r];
-    for (i64 a = 0; a < p; ++a)
-      g[a] += Xr[a] * yr;
-  }
 }
 
 int sdsge_chol_solve(const f64 *SDSGE_RESTRICT G, const f64 *SDSGE_RESTRICT g,

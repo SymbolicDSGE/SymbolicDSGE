@@ -61,7 +61,7 @@ static void sdsge_mc_sparse_gram(const f64 *X, const f64 *y,
   const i64 k = p - (intercept ? 1 : 0);
   const f64 nf = (f64)n;
   sdsge_gram(X, G_base, n, p);
-  sdsge_gram_rhs(X, y, g, n, p);
+  sdsge_matvec_atb(X, y, g, n, p);
   for (i64 i = 0; i < p * p; ++i)
     G_base[i] /= nf;
   for (i64 i = 0; i < p; ++i)

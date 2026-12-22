@@ -40,6 +40,9 @@
 #ifndef SDSGE_BLAS_SYRK_WORK
 #define SDSGE_BLAS_SYRK_WORK SDSGE_TUNE(13824, 32768)
 #endif
+#ifndef SDSGE_BLAS_GRAM_WORK
+#define SDSGE_BLAS_GRAM_WORK SDSGE_TUNE(INT64_MAX, 64)
+#endif
 /* The nD LU solve, on n^3 / m^2 rather than a work product: more right-hand
  * sides measured in favor of loops and more rows in favor of the blocked
  * kernels. Compared by dividing because x86_64 sets INT64_MAX (it is unmeasured

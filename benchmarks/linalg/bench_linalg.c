@@ -485,6 +485,7 @@ typedef struct {
   f64 *A, *B, *C, *w;
   f64 *M, *LU; /* rows-by-rows, pristine and working */
   i64 *piv;
+  f64 *G; /* gram: C is X(rows, cols), G is cols-by-cols */
 } panel;
 
 static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
@@ -507,6 +508,7 @@ static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
   q->piv = malloc((size_t)rows * sizeof(i64));
   for (i64 i = 0; i < rows * rows; ++i)
     q->M[i] = uniform();
+  q->G = malloc((size_t)(cols * cols) * sizeof(f64));
 }
 
 static void panel_free(panel *q) {
@@ -517,6 +519,7 @@ static void panel_free(panel *q) {
   free(q->M);
   free(q->LU);
   free(q->piv);
+  free(q->G);
 }
 
 static f64 p_matmul_abt(panel *q, f64 *t) {
@@ -569,6 +572,19 @@ static f64 p_trmm_lower(panel *q, f64 *t) {
   return checksum(q->w, q->rows * q->cols);
 }
 
+/* X is C(rows, cols), so rows is the observation count and cols the predictor
+ * count of the regression and diagnostic sites. inner repeats the product
+ * against one fixture. */
+static void gram_inner(panel *q) {
+  for (i64 s = 0; s < q->inner; ++s)
+    sdsge_gram(q->C, q->G, q->rows, q->cols);
+}
+
+static f64 p_gram(panel *q, f64 *t) {
+  TIME_IT(t, gram_inner(q));
+  return checksum(q->G, q->cols * q->cols);
+}
+
 typedef struct {
   const char *name;
   const char *threshold;
@@ -581,6 +597,7 @@ static const panel_kernel PANEL_KERNELS[] = {
     {"matmul_abt_acc", THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), p_matmul_abt_acc},
     {"lu_solve_mat", THRESH(SDSGE_LAPACK_LU_ORDER), p_lu_solve_mat},
     {"trmm_lower", THRESH(SDSGE_BLAS_TRMM_LEFT_ORDER), p_trmm_lower},
+    {"gram", THRESH(SDSGE_BLAS_GRAM_WORK), p_gram},
 };
 
 #define N_PANEL_KERNELS (sizeof(PANEL_KERNELS) / sizeof(PANEL_KERNELS[0]))

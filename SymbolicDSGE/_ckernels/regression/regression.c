@@ -39,41 +39,18 @@ static f64 sdsge_ridge_eff_dof(const f64 *SDSGE_RESTRICT L,
   return dof;
 }
 
-/* Ridge (L2) normal-equation solve, mirroring the numba ``chol_solve_L2`` in
- * SymbolicDSGE/regression/solvers.py. Forms the n-scaled Gram, adds the L2
- * penalty to the diagonal (skipping the intercept column when present), factors
- * the penalized Gram once, and recovers both the coefficients and the effective
- * degrees of freedom (the trace of the ridge smoother) from that single factor.
- *
- * The Gram primitives and Cholesky live in _common/sdsge_linalg; sdsge_gram is
- * documented to accumulate in the same order as the numba xtx_xty manual branch,
- * so this stays bit-parity with the reference for the small/medium designs the
- * regression path uses (the numba BLAS branch at n>=1e5 / p>=100 reorders the
- * summation -- parity there is not claimed).
- *
- * All buffers are caller-allocated (no VLAs / malloc, MSVC-portable):
- *   X(n,p) row-major, y(n)                       -- inputs
- *   coef(p)                                       -- out: ridge coefficients
- *   L(p,p)                                        -- out: Cholesky factor of the
- *                                                    penalized Gram (valid only
- *                                                    when *status == OK)
- *   dof, status                                   -- out scalars
- *   G(p,p), G_unpen(p,p), g(p), col(p)            -- scratch
- *
- * On a non-positive-definite penalized Gram, coef is filled with NaN, *dof is
- * NaN, and *status is REGRESSION_RANK_DEFICIENT (the caller falls back to lstsq,
- * matching the numba try/except contract). L is left undefined in that case. */
-void sdsge_chol_solve_L2(const f64 *SDSGE_RESTRICT X, const f64 *SDSGE_RESTRICT y,
-                         i64 n, i64 p, f64 alpha, i64 intercept,
-                         f64 *SDSGE_RESTRICT coef, f64 *SDSGE_RESTRICT L,
-                         f64 *SDSGE_RESTRICT dof, i64 *SDSGE_RESTRICT status,
-                         f64 *SDSGE_RESTRICT G, f64 *SDSGE_RESTRICT G_unpen,
-                         f64 *SDSGE_RESTRICT g, f64 *SDSGE_RESTRICT col) {
+void sdsge_chol_solve_L2(const f64 *SDSGE_RESTRICT X,
+                         const f64 *SDSGE_RESTRICT y, i64 n, i64 p, f64 alpha,
+                         i64 intercept, f64 *SDSGE_RESTRICT coef,
+                         f64 *SDSGE_RESTRICT L, f64 *SDSGE_RESTRICT dof,
+                         i64 *SDSGE_RESTRICT status, f64 *SDSGE_RESTRICT G,
+                         f64 *SDSGE_RESTRICT G_unpen, f64 *SDSGE_RESTRICT g,
+                         f64 *SDSGE_RESTRICT col) {
   const f64 nf = (f64)n;
 
   /* G := XᵀX / n, g := Xᵀy / n. */
   sdsge_gram(X, G, n, p);
-  sdsge_gram_rhs(X, y, g, n, p);
+  sdsge_matvec_atb(X, y, g, n, p);
   for (i64 i = 0; i < p * p; ++i)
     G[i] /= nf;
   for (i64 i = 0; i < p; ++i)
@@ -104,27 +81,23 @@ void sdsge_chol_solve_L2(const f64 *SDSGE_RESTRICT X, const f64 *SDSGE_RESTRICT 
   *status = REGRESSION_OK;
 }
 
-void sdsge_ridge_grid_search(const f64 *SDSGE_RESTRICT X,
-                             const f64 *SDSGE_RESTRICT y, i64 n, i64 p,
-                             const f64 *SDSGE_RESTRICT alphas, i64 num,
-                             i64 criterion, i64 intercept,
-                             f64 *SDSGE_RESTRICT out_alpha,
-                             f64 *SDSGE_RESTRICT out_coef,
-                             f64 *SDSGE_RESTRICT out_obj,
-                             i64 *SDSGE_RESTRICT out_status,
-                             f64 *SDSGE_RESTRICT G_base, f64 *SDSGE_RESTRICT G,
-                             f64 *SDSGE_RESTRICT g, f64 *SDSGE_RESTRICT L,
-                             f64 *SDSGE_RESTRICT coef, f64 *SDSGE_RESTRICT col) {
-  const f64 nf = (f64)n;
+void sdsge_ridge_grid_search(
+    const f64 *SDSGE_RESTRICT X, const f64 *SDSGE_RESTRICT y, i64 n, i64 p,
+    const f64 *SDSGE_RESTRICT alphas, i64 num, i64 criterion, i64 intercept,
+    f64 *SDSGE_RESTRICT out_alpha, f64 *SDSGE_RESTRICT out_coef,
+    f64 *SDSGE_RESTRICT out_obj, i64 *SDSGE_RESTRICT out_status,
+    f64 *SDSGE_RESTRICT G_base, f64 *SDSGE_RESTRICT G, f64 *SDSGE_RESTRICT g,
+    f64 *SDSGE_RESTRICT L, f64 *SDSGE_RESTRICT coef, f64 *SDSGE_RESTRICT col) {
 
-  /* Gram is alpha-invariant -- form it (and the rhs) once. G_base doubles as the
-   * unpenalized Gram for the effective-dof smoother trace. */
+  /* Gram is alpha-invariant -- form it (and the rhs) once. G_base doubles as
+   * the unpenalized Gram for the effective-dof smoother trace. */
   sdsge_gram(X, G_base, n, p);
-  sdsge_gram_rhs(X, y, g, n, p);
+  sdsge_matvec_atb(X, y, g, n, p);
+  const f64 in = 1.0 / n;
   for (i64 i = 0; i < p * p; ++i)
-    G_base[i] /= nf;
+    G_base[i] *= in;
   for (i64 i = 0; i < p; ++i)
-    g[i] /= nf;
+    g[i] *= in;
 
   f64 best_obj = INFINITY;
 
@@ -178,16 +151,13 @@ void sdsge_ridge_grid_search(const f64 *SDSGE_RESTRICT X,
   }
 }
 
-void sdsge_ols_chol_solve(const f64 *SDSGE_RESTRICT X, const f64 *SDSGE_RESTRICT y,
-                          i64 n, i64 p, f64 *SDSGE_RESTRICT coef,
-                          f64 *SDSGE_RESTRICT L, i64 *SDSGE_RESTRICT status,
-                          f64 *SDSGE_RESTRICT G, f64 *SDSGE_RESTRICT g) {
-  /* OLS normal equations: G = XᵀX, g = Xᵀy, then a single Cholesky solve. Unlike
-   * the numba chol_solve (a hand-rolled PD gate followed by a *second* LAPACK
-   * factorization), sdsge_chol_solve folds the PD check into the one factor. On a
-   * non-PD Gram the caller falls back to lstsq, matching the numba contract. */
+void sdsge_ols_chol_solve(const f64 *SDSGE_RESTRICT X,
+                          const f64 *SDSGE_RESTRICT y, i64 n, i64 p,
+                          f64 *SDSGE_RESTRICT coef, f64 *SDSGE_RESTRICT L,
+                          i64 *SDSGE_RESTRICT status, f64 *SDSGE_RESTRICT G,
+                          f64 *SDSGE_RESTRICT g) {
   sdsge_gram(X, G, n, p);
-  sdsge_gram_rhs(X, y, g, n, p);
+  sdsge_matvec_atb(X, y, g, n, p);
   if (sdsge_chol_solve(G, g, coef, L, p) != SDSGE_OK) {
     for (i64 i = 0; i < p; ++i)
       coef[i] = NAN;
