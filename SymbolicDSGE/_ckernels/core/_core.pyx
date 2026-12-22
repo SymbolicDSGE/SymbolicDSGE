@@ -121,12 +121,11 @@ cdef extern from "klein_classify.h" nogil:
     int64_t klein_reorder_argmax(
             c128 *s, c128 *t, c128 *z,
             int64_t nd, int64_t n_s, int64_t sdim,
-            c128 *z11, c128 *z11i, c128 *tmp, const c128 *eye,
-            int64_t *piv, double *arena)
-    int64_t klein_z11_pair(
+            c128 *z11, c128 *z11lu, int64_t *piv, double *arena)
+    int64_t klein_z11_factor(
             const c128 *s, const c128 *z, int64_t nd, int64_t n_s,
-            c128 *z11, c128 *z11i, c128 *tmp, const c128 *eye,
-            int64_t *piv, double *rcond)
+            c128 *z11, c128 *z11lu, int64_t *piv,
+            double *work, double *rcond)
 
 cdef extern from "steady_state.h" nogil:
     arena_size sdsge_steady_state_solve_arena_size(
@@ -516,9 +515,7 @@ def klein_reorder(s, t, z, int64_t nspred, int64_t sdim):
         )
     # row-major C order for non LAPACK inputs
     cdef double complex[:, ::1] z11 = np.empty((nspred, nspred), dtype=np.complex128)
-    cdef double complex[:, ::1] z11i = np.empty((nspred, nspred), dtype=np.complex128)
-    cdef double complex[:, ::1] tmp = np.empty((nspred, nspred), dtype=np.complex128)
-    cdef double complex[:, ::1] eye = np.eye(nspred, dtype=np.complex128)
+    cdef double complex[:, ::1] z11lu = np.empty((nspred, nspred), dtype=np.complex128)
     cdef int64_t[::1] piv = np.empty(nspred, dtype=np.int64)
 
     cdef arena_size sz = klein_classify_arena_size(nd, nspred)
@@ -534,9 +531,7 @@ def klein_reorder(s, t, z, int64_t nspred, int64_t sdim):
         rc = klein_reorder_argmax(
             <c128 *>&sv[0, 0], <c128 *>&tv[0, 0], <c128 *>&zv[0, 0],
             nd, nspred, sdim,
-            <c128 *>&z11[0, 0], <c128 *>&z11i[0, 0],
-            <c128 *>&tmp[0, 0], <c128 *>&eye[0, 0],
-            &piv[0], &arv[0])
+            <c128 *>&z11[0, 0], <c128 *>&z11lu[0, 0], &piv[0], &arv[0])
 
     return rc, sf, tf, zf
 
@@ -550,13 +545,11 @@ def klein_z11(s, z, int64_t nspred):
     if not (0 < nspred <= nd):
         raise ValueError(f"klein_z11 requires 0 < nspred <= nd, got {nspred}, {nd}.")
     z11 = np.empty((nspred, nspred), dtype=np.complex128)
-    z11i = np.empty((nspred, nspred), dtype=np.complex128)
     # row-major C order for non LAPACK inputs
     cdef double complex[:, ::1] z11v = z11
-    cdef double complex[:, ::1] z11iv = z11i
-    cdef double complex[:, ::1] tmp = np.empty((nspred, nspred), dtype=np.complex128)
-    cdef double complex[:, ::1] eye = np.eye(nspred, dtype=np.complex128)
+    cdef double complex[:, ::1] z11lu = np.empty((nspred, nspred), dtype=np.complex128)
     cdef int64_t[::1] piv = np.empty(nspred, dtype=np.int64)
+    cdef double[::1] work = np.empty(6 * nspred, dtype=np.float64)
 
     cdef double complex[::1, :] sv = sf
     cdef double complex[::1, :] zv = zf
@@ -565,12 +558,12 @@ def klein_z11(s, z, int64_t nspred):
     cdef double rcond = 0.0
 
     with nogil:
-        rc = klein_z11_pair(
+        rc = klein_z11_factor(
             <c128 *>&sv[0, 0], <c128 *>&zv[0, 0], nd, nspred,
-            <c128 *>&z11v[0, 0], <c128 *>&z11iv[0, 0], <c128 *>&tmp[0, 0],
-            <c128 *>&eye[0, 0], &piv[0], &rcond)
+            <c128 *>&z11v[0, 0], <c128 *>&z11lu[0, 0], &piv[0],
+            &work[0], &rcond)
 
-    return rc, z11, z11i, rcond
+    return rc, z11, rcond
 
 
 def klein_solve1(

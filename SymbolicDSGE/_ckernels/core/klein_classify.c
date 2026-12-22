@@ -8,7 +8,6 @@
 #include "../_common/sdsge_blas.h"
 #include "../_common/sdsge_common.h"
 #include "../_common/sdsge_complex.h"
-#include <math.h>   /* INFINITY */
 #include <string.h> /* memcpy */
 /* ||A||_1 of a row-major n by n matrix: the largest absolute column sum. The
  * column walk strides a row at a time, which costs nothing at these sizes: the
@@ -29,11 +28,10 @@ static inline f64 c128_norm1(const c128 *SDSGE_RESTRICT A, const i64 n) {
   return best;
 }
 
-i64 klein_z11_pair(const c128 *SDSGE_RESTRICT s, const c128 *SDSGE_RESTRICT z,
-                   const i64 nd, const i64 n_s, c128 *SDSGE_RESTRICT z11,
-                   c128 *SDSGE_RESTRICT z11i, c128 *SDSGE_RESTRICT tmp,
-                   const c128 *SDSGE_RESTRICT eye, i64 *SDSGE_RESTRICT piv,
-                   f64 *SDSGE_RESTRICT rcond) {
+i64 klein_z11_factor(const c128 *SDSGE_RESTRICT s, const c128 *SDSGE_RESTRICT z,
+                     const i64 nd, const i64 n_s, c128 *SDSGE_RESTRICT z11,
+                     c128 *SDSGE_RESTRICT z11lu, i64 *SDSGE_RESTRICT piv,
+                     f64 *SDSGE_RESTRICT work, f64 *SDSGE_RESTRICT rcond) {
   for (i64 i = 0; i < n_s; ++i) {
     if (!klein_root_finite(s, i, nd)) {
       return SDSGE_KLEIN_INFINITE_ROOT;
@@ -46,14 +44,26 @@ i64 klein_z11_pair(const c128 *SDSGE_RESTRICT s, const c128 *SDSGE_RESTRICT z,
     }
   }
 
-  memcpy(tmp, z11, n_s * n_s * sizeof(c128));
-  if (c128_lu_factor_inplace(tmp, piv, n_s) != SDSGE_LU_SUCCESS) {
+  /* zgetrf reads the row-major buffer as column-major, it therefore factors
+   * z11^T. The rule's right solves are transposed left solves against this
+   * factor, and the condition estimate below asks for the infinity-norm, which
+   * on z11^T is the 1-norm on z11. */
+  memcpy(z11lu, z11, (size_t)(n_s * n_s) * sizeof(c128));
+  const int n32 = (int)n_s;
+  int info = 0;
+  sdsgeob_zgetrf_(&n32, &n32, z11lu, &n32, (lapack_int *)piv, &info);
+  if (info != 0) {
     return SDSGE_KLEIN_RANK_FAIL;
   }
-  c128_lu_solve(tmp, piv, eye, z11i, n_s, n_s);
 
-  const f64 r = 1.0 / (c128_norm1(z11, n_s) * c128_norm1(z11i, n_s));
-  if (!(r > 1e-9)) {
+  /* An estimate where an explicit inverse would have given the exact product of
+   * norms. It can come in optimistic, which the 1e-9 gate has the room for. */
+  const char norm = 'I';
+  const f64 anorm = c128_norm1(z11, n_s);
+  f64 r = 0.0;
+  sdsgeob_zgecon_(&norm, &n32, z11lu, &n32, &anorm, &r, (c128 *)work,
+                  work + 4 * n_s, &info, 1);
+  if (info != 0 || !(r > 1e-9)) {
     return SDSGE_KLEIN_RANK_FAIL;
   }
   *rcond = r;
@@ -72,14 +82,15 @@ klein_triple_copy(c128 *SDSGE_RESTRICT ds, c128 *SDSGE_RESTRICT dt,
   memcpy(dz, sz, bytes);
 }
 
-static inline void klein_pair_copy(c128 *SDSGE_RESTRICT z11,
-                                   c128 *SDSGE_RESTRICT z11i,
-                                   const c128 *SDSGE_RESTRICT src11,
-                                   const c128 *SDSGE_RESTRICT src11i,
-                                   const i64 ssq) {
-  const size_t bytes = (size_t)ssq * sizeof(c128);
+static inline void
+klein_cand_copy(c128 *SDSGE_RESTRICT z11, c128 *SDSGE_RESTRICT z11lu,
+                i64 *SDSGE_RESTRICT piv, const c128 *SDSGE_RESTRICT src11,
+                const c128 *SDSGE_RESTRICT src11lu,
+                const i64 *SDSGE_RESTRICT srcpiv, const i64 n_s) {
+  const size_t bytes = (size_t)(n_s * n_s) * sizeof(c128);
   memcpy(z11, src11, bytes);
-  memcpy(z11i, src11i, bytes);
+  memcpy(z11lu, src11lu, bytes);
+  memcpy(piv, srcpiv, (size_t)n_s * sizeof(i64));
 }
 
 /* Move the diagonal block at `ifst` to `ilst`, 1-based, updating Z with it.
@@ -101,31 +112,32 @@ static int klein_exchange(c128 *SDSGE_RESTRICT s, c128 *SDSGE_RESTRICT t,
 }
 
 arena_size klein_classify_arena_size(const i64 nd, const i64 n_s) {
-  return make_sizer(2 * (3 * nd * nd + 2 * n_s * n_s), 0);
+  return make_sizer(2 * (3 * nd * nd + 2 * n_s * n_s) + 7 * n_s, 0);
 }
 
 i64 klein_reorder_argmax(c128 *SDSGE_RESTRICT s, c128 *SDSGE_RESTRICT t,
                          c128 *SDSGE_RESTRICT z, const i64 nd, const i64 n_s,
                          const i64 sdim, c128 *SDSGE_RESTRICT z11,
-                         c128 *SDSGE_RESTRICT z11i, c128 *SDSGE_RESTRICT tmp,
-                         const c128 *SDSGE_RESTRICT eye,
-                         i64 *SDSGE_RESTRICT piv, f64 *SDSGE_RESTRICT arena) {
+                         c128 *SDSGE_RESTRICT z11lu, i64 *SDSGE_RESTRICT piv,
+                         f64 *SDSGE_RESTRICT arena) {
   const i64 sq = nd * nd;
   const i64 ssq = n_s * n_s;
   c128 *keep_s = (c128 *)arena;
   c128 *keep_t = keep_s + sq;
   c128 *keep_z = keep_t + sq;
   c128 *c_z11 = keep_z + sq;
-  c128 *c_z11i = c_z11 + ssq;
+  c128 *c_z11lu = c_z11 + ssq;
+  f64 *work = (f64 *)(c_z11lu + ssq);
+  i64 *c_piv = (i64 *)(work + 6 * n_s);
 
   /* The unsearched block is candidate zero: scored like any other so that a
    * baseline nothing beats needs no special case at the exit. */
   f64 best = 0.0;
-  i64 rc = klein_z11_pair(s, z, nd, n_s, c_z11, c_z11i, tmp, eye, piv, &best);
+  i64 rc = klein_z11_factor(s, z, nd, n_s, c_z11, c_z11lu, c_piv, work, &best);
   i64 best_k = 0;
   i64 best_j = 0;
   if (rc == SDSGE_KLEIN_OK) {
-    klein_pair_copy(z11, z11i, c_z11, c_z11i, ssq);
+    klein_cand_copy(z11, z11lu, piv, c_z11, c_z11lu, c_piv, n_s);
   }
   klein_triple_copy(keep_s, keep_t, keep_z, s, t, z, sq);
 
@@ -138,7 +150,7 @@ i64 klein_reorder_argmax(c128 *SDSGE_RESTRICT s, c128 *SDSGE_RESTRICT t,
         continue;
       }
       f64 r = 0.0;
-      if (klein_z11_pair(s, z, nd, n_s, c_z11, c_z11i, tmp, eye, piv, &r) !=
+      if (klein_z11_factor(s, z, nd, n_s, c_z11, c_z11lu, c_piv, work, &r) !=
           SDSGE_KLEIN_OK) {
         continue;
       }
@@ -147,7 +159,7 @@ i64 klein_reorder_argmax(c128 *SDSGE_RESTRICT s, c128 *SDSGE_RESTRICT t,
         rc = SDSGE_KLEIN_OK;
         best_k = k;
         best_j = j;
-        klein_pair_copy(z11, z11i, c_z11, c_z11i, ssq);
+        klein_cand_copy(z11, z11lu, piv, c_z11, c_z11lu, c_piv, n_s);
       }
     }
   }
