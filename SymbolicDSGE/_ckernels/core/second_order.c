@@ -6,7 +6,7 @@
 
 #include "second_order.h"
 #include "../_common/sdsge_blas.h"   /* dgees */
-#include "../_common/sdsge_linalg.h" /* sdsge_matmul, LU */
+#include "../_common/sdsge_linalg.h" /* matmuls, LU */
 #include <string.h>                  /* memcpy */
 
 #define SDSGE_SO_LWORK_PER_N 64
@@ -23,61 +23,47 @@
  * differentiation variable, so its second derivative is zero. It reaches the
  * result only through zx's identity block. */
 
+/* memcpy that tolerates the NULL the wrapper passes for an empty block. */
+static void sdsge_so_copy(f64 *SDSGE_RESTRICT dst,
+                          const f64 *SDSGE_RESTRICT src, const i64 count) {
+  if (count > 0)
+    memcpy(dst, src, (size_t)count * sizeof(f64));
+}
+
 /* out(n, cl*cr)[i, p*cr + q] = sum_{u,v} f_xx[i,u,v] Zl[u,p] Zr[v,q].
- * `stage` is nz*cr scratch, reused per equation. */
+ * `arena` is nz*cr scratch, reused per equation. */
+static arena_size sdsge_contract2_arena_size(const i64 nz, const i64 cr) {
+  return make_sizer(nz * cr, 0);
+}
+
 static void sdsge_contract2(const f64 *SDSGE_RESTRICT f_xx,
                             const f64 *SDSGE_RESTRICT zl, const i64 cl,
                             const f64 *SDSGE_RESTRICT zr, const i64 cr,
                             const i64 n, const i64 nz,
-                            f64 *SDSGE_RESTRICT stage,
+                            f64 *SDSGE_RESTRICT arena,
                             f64 *SDSGE_RESTRICT out) {
   for (i64 i = 0; i < n; ++i) {
-    const f64 *SDSGE_RESTRICT fi = f_xx + i * nz * nz;
-    for (i64 u = 0; u < nz; ++u) {
-      for (i64 q = 0; q < cr; ++q) {
-        f64 s = 0.0;
-        for (i64 v = 0; v < nz; ++v) {
-          s += fi[u * nz + v] * zr[v * cr + q];
-        }
-        stage[u * cr + q] = s;
-      }
-    }
-    for (i64 p = 0; p < cl; ++p) {
-      for (i64 q = 0; q < cr; ++q) {
-        f64 s = 0.0;
-        for (i64 u = 0; u < nz; ++u) {
-          s += zl[u * cl + p] * stage[u * cr + q];
-        }
-        out[i * cl * cr + p * cr + q] = s;
-      }
-    }
+    sdsge_matmul(f_xx + i * nz * nz, zr, arena, nz, nz, cr);
+    sdsge_matmul_atb(zl, arena, out + i * cl * cr, nz, cl, cr);
   }
 }
 
 /* out(n, cl*cr)[j, p*cr + q] = sum_{k,l} X[j,k,l] L[k,p] R[l,q], the
  * A_times_B_kronecker_C of the .m. */
+static arena_size sdsge_kron_right_arena_size(const i64 n, const i64 nl,
+                                              const i64 cr) {
+  return make_sizer(n * nl * cr, 0);
+}
+
 static void sdsge_kron_right(const f64 *SDSGE_RESTRICT x,
                              const f64 *SDSGE_RESTRICT l_mat, const i64 nl,
                              const i64 cl, const f64 *SDSGE_RESTRICT r_mat,
                              const i64 nr, const i64 cr, const i64 n,
+                             f64 *SDSGE_RESTRICT arena,
                              f64 *SDSGE_RESTRICT out) {
+  sdsge_matmul(x, r_mat, arena, n * nl, nr, cr);
   for (i64 j = 0; j < n; ++j) {
-    const f64 *SDSGE_RESTRICT xj = x + j * nl * nr;
-    for (i64 p = 0; p < cl; ++p) {
-      for (i64 q = 0; q < cr; ++q) {
-        f64 s = 0.0;
-        for (i64 k = 0; k < nl; ++k) {
-          const f64 lk = l_mat[k * cl + p];
-          if (lk == 0.0) {
-            continue;
-          }
-          for (i64 m = 0; m < nr; ++m) {
-            s += xj[k * nr + m] * lk * r_mat[m * cr + q];
-          }
-        }
-        out[j * cl * cr + p * cr + q] = s;
-      }
-    }
+    sdsge_matmul_atb(l_mat, arena + j * nl * cr, out + j * cl * cr, nl, cl, cr);
   }
 }
 
@@ -110,17 +96,13 @@ static i64 sdsge_qt_blocks(const f64 *SDSGE_RESTRICT S, const i64 n,
   return nb;
 }
 
-/* The block system at its widest, a 2x2 block of S against w columns, plus its
- * right-hand side and solution held apart: the LU solve may not alias them.
- * The u = v B cache for every row of V follows. */
-static inline arena_size sdsge_qt_sylv_group_arena_size(const i64 n,
-                                                        const i64 w) {
-  const i64 m = 2 * w;
-  return make_sizer(m * m + 2 * m + n * w, m);
-}
-
 /* Solve V(n,w) + S V B = V for S(n,n) lower quasi-triangular and B(w,w), in
  * place on V. Returns SDSGE_SECOND_ORDER_SINGULAR on failure. */
+static arena_size sdsge_qt_sylv_group_arena_size(const i64 n, const i64 w) {
+  const i64 m = 2 * w;
+  return make_sizer(m * m + 2 * m + n * w + w, m);
+}
+
 static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
                                const i64 *SDSGE_RESTRICT blk, const i64 nb,
                                const f64 *SDSGE_RESTRICT B, const i64 w,
@@ -128,6 +110,7 @@ static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
                                i64 *SDSGE_RESTRICT iarena) {
   f64 *sys = arena;
   f64 *Ub = arena + 4 * w * w + 4 * w;
+  f64 *tail = Ub + n * w;
   for (i64 b = 0; b < nb; ++b) {
     const i64 i0 = blk[b];
     const i64 p = blk[b + 1] - i0; /* 1 or 2 */
@@ -138,27 +121,18 @@ static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
     /* rhs: the block's own rows of V, less S's columns ahead of the block
      * against the cached Ub. */
     for (i64 r = 0; r < p; ++r) {
-      const f64 *Sr = S + (i0 + r) * n;
       f64 *dst = rhs + r * w;
+      sdsge_matvec_atb(Ub, S + (i0 + r) * n, tail, i0, w);
       for (i64 c = 0; c < w; ++c)
-        dst[c] = V[(i0 + r) * w + c];
-      for (i64 k = 0; k < i0; ++k) {
-        const f64 s = Sr[k];
-        if (s == 0.0)
-          continue;
-        const f64 *uk = Ub + k * w;
-        for (i64 c = 0; c < w; ++c)
-          dst[c] -= s * uk[c];
-      }
+        dst[c] = V[(i0 + r) * w + c] - tail[c];
     }
 
     /* (I_m + (S_block (x) B^T)) vec = rhs, with vec taken row-major over (row
      * of the block, column of V). */
+    sdsge_zero_mat(sys, m, m);
     for (i64 r = 0; r < p; ++r) {
       for (i64 c = 0; c < w; ++c) {
         f64 *row = sys + (r * w + c) * m;
-        for (i64 k = 0; k < m; ++k)
-          row[k] = 0.0;
         row[r * w + c] += 1.0;
         for (i64 r2 = 0; r2 < p; ++r2) {
           const f64 s = S[(i0 + r) * n + i0 + r2];
@@ -179,12 +153,7 @@ static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
       f64 *ur = Ub + (i0 + r) * w;
       for (i64 c = 0; c < w; ++c)
         vr[c] = sol[r * w + c];
-      for (i64 c = 0; c < w; ++c) {
-        f64 acc = 0.0;
-        for (i64 k = 0; k < w; ++k)
-          acc += vr[k] * B[k * w + c];
-        ur[c] = acc;
-      }
+      sdsge_matvec_atb(B, vr, ur, w, w);
     }
   }
   return SDSGE_SECOND_ORDER_OK;
@@ -238,9 +207,7 @@ static void sdsge_kron2_correction(const f64 *SDSGE_RESTRICT T, const i64 nx,
                                    const i64 c1, const i64 p, const i64 c2,
                                    const i64 q, const f64 *SDSGE_RESTRICT Zout,
                                    f64 *SDSGE_RESTRICT out) {
-  for (i64 e = 0; e < p * q * n; ++e) {
-    out[e] = 0.0;
-  }
+  sdsge_zero_mat(out, p * q, n);
   for (i64 r = 0; r < p; ++r) {
     for (i64 i1 = c1; i1 < nx; ++i1) {
       const f64 t1 = T[i1 * nx + c1 + r];
@@ -269,9 +236,10 @@ static void sdsge_kron2_correction(const f64 *SDSGE_RESTRICT T, const i64 nx,
   }
 }
 
-/* The walk's own buffers plus the group solve's, which runs inside it. */
-static inline arena_size sdsge_kron2_walk_arena_size(const i64 n,
-                                                     const i64 nx) {
+/* Solve V + S V (T (x) T) = G in place on V, nxx by n with the Kronecker index
+ * as the row. J2 and J1 both run descending because T is lower, so a group
+ * reads only columns at or after it. */
+static arena_size sdsge_kron2_walk_arena_size(const i64 n, const i64 nx) {
   return add_arena(make_sizer(2 * nx * n  /* Zout */
                                   + 9 * n /* corr, Vg, tmp */
                                   + 16,   /* B_g */
@@ -279,9 +247,6 @@ static inline arena_size sdsge_kron2_walk_arena_size(const i64 n,
                    sdsge_qt_sylv_group_arena_size(n, 4));
 }
 
-/* Solve V + S V (T (x) T) = G in place on V, nxx by n with the Kronecker index
- * as the row. J2 and J1 both run descending because T is lower, so a group
- * reads only columns at or after it. */
 static i64 sdsge_kron2_walk(const f64 *SDSGE_RESTRICT S,
                             const f64 *SDSGE_RESTRICT T, const i64 n,
                             const i64 nx, f64 *SDSGE_RESTRICT V,
@@ -309,9 +274,7 @@ static i64 sdsge_kron2_walk(const f64 *SDSGE_RESTRICT S,
     const i64 c2 = tblk[b2];
     const i64 q = tblk[b2 + 1] - c2;
 
-    for (i64 e = 0; e < nx * q * n; ++e) {
-      Zout[e] = 0.0;
-    }
+    sdsge_zero_mat(Zout, nx * q, n);
     for (i64 i1 = 0; i1 < nx; ++i1) {
       for (i64 i2 = c2 + q; i2 < nx; ++i2) {
         const f64 *vc = V + (i1 * nx + i2) * n;
@@ -375,10 +338,10 @@ static i64 sdsge_kron2_walk(const f64 *SDSGE_RESTRICT S,
   return SDSGE_SECOND_ORDER_OK;
 }
 
-/* S, T and their vectors live for the whole call. The dgees workspace is dead
- * once both are factored, so V takes its place; stage is idle while the walk
- * runs, so the walk's arena takes stage's. */
-static inline arena_size sdsge_kron2_arena_size(const i64 n, const i64 nx) {
+/* X + M X (hx (x) hx) = R, with M = A^-1 B off the factorization the caller
+ * already holds and R = A^-1 C. Writes X(n, nx*nx) row-major. `piv` must not
+ * share `iarena`'s span: the walk carves its block starts and pivots there. */
+static arena_size sdsge_kron2_arena_size(const i64 n, const i64 nx) {
   const i64 nxx = nx * nx;
   const i64 mx = n > nx ? n : nx;
   const arena_size dgees = make_sizer((2 + SDSGE_SO_LWORK_PER_N) * mx, 0);
@@ -390,9 +353,6 @@ static inline arena_size sdsge_kron2_arena_size(const i64 n, const i64 nx) {
                    sdsge_max_arena(dgees, after));
 }
 
-/* X + M X (hx (x) hx) = R, with M = A^-1 B off the factorization the caller
- * already holds and R = A^-1 C. Writes X(n, nx*nx) row-major. `piv` must not
- * share `iarena`'s span: the walk carves its block starts and pivots there. */
 static i64 sdsge_sylvester_kron2(const f64 *SDSGE_RESTRICT lu,
                                  const i64 *SDSGE_RESTRICT piv,
                                  const f64 *SDSGE_RESTRICT bmat,
@@ -461,18 +421,22 @@ arena_size sdsge_second_order_arena_size(const i64 n, const i64 nx,
   const i64 wide =
       nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
   const arena_size own = make_sizer(n * nx             /* ghx */
-                                        + 2 * n * n    /* A, Bm */
+                                        + n * n        /* A */
                                         + n * n        /* LU copy */
                                         + nz * nx      /* zx */
                                         + 2 * nz * ne  /* zu, zlead */
                                         + n * nx       /* n-by-nx staging */
-                                        + nz * wide    /* contraction stage */
                                         + 3 * n * wide /* rhs, kron, sol */
                                         + n * nxx      /* ghxx */
                                         + n * nuu      /* ghuu */
                                         + n,           /* ghs2 */
                                     n /* A's pivots */);
-  return add_arena(own, sdsge_kron2_arena_size(n, nx));
+  const arena_size kron = sdsge_kron2_arena_size(n, nx);
+  const arena_size contract = sdsge_contract2_arena_size(nz, nx > ne ? nx : ne);
+  const arena_size kron_r = sdsge_kron_right_arena_size(n, nx, ne);
+
+  return add_arena(own,
+                   sdsge_max_arena(kron, sdsge_max_arena(contract, kron_r)));
 }
 
 i64 sdsge_second_order(
@@ -494,12 +458,12 @@ i64 sdsge_second_order(
    * anything forward. Row-major puts them at the head of bu. */
   const f64 *bx = bu;
 
+  const f64 *bmat = a;
+
   f64 *SDSGE_RESTRICT p = arena;
   f64 *SDSGE_RESTRICT ghx = p;
   p += n * nx;
   f64 *SDSGE_RESTRICT amat = p;
-  p += n * n;
-  f64 *SDSGE_RESTRICT bmat = p;
   p += n * n;
   f64 *SDSGE_RESTRICT lu = p;
   p += n * n;
@@ -511,8 +475,6 @@ i64 sdsge_second_order(
   p += nz * ne;
   f64 *SDSGE_RESTRICT nnx = p;
   p += n * nx;
-  f64 *SDSGE_RESTRICT stage = p;
-  p += nz * wide;
   f64 *SDSGE_RESTRICT rhs = p;
   p += n * wide;
   f64 *SDSGE_RESTRICT kron = p;
@@ -525,21 +487,17 @@ i64 sdsge_second_order(
   p += n * nuu;
   f64 *SDSGE_RESTRICT ghs2 = p;
   p += n;
+  f64 *SDSGE_RESTRICT work = p;
 
   /* ghx stacked over the canonical order: the states lead, so hx sits on top of
    * gx and the two are contiguous views of one policy. */
-  for (i64 i = 0; i < nx * nx; ++i) {
-    ghx[i] = hx[i];
-  }
-  for (i64 i = 0; i < ny * nx; ++i) {
-    ghx[nx * nx + i] = gx[i];
-  }
+  sdsge_so_copy(ghx, hx, nx * nx);
+  sdsge_so_copy(ghx + nx * nx, gx, ny * nx);
 
   /* A = dF/dy_t, with the lead's own state dependence folded into the state
    * columns; B = dF/dy_{t+1}. klein_preproc negates the cur sweep. */
   for (i64 i = 0; i < n * n; ++i) {
     amat[i] = -b[i];
-    bmat[i] = a[i];
   }
   sdsge_matmul(a, ghx, nnx, n, n, nx);
   for (i64 i = 0; i < n; ++i) {
@@ -551,145 +509,88 @@ i64 sdsge_second_order(
   /* zx = dz/dx: the lag block is the state selection, the current block the
    * rule, the lead block the rule applied twice, and the innovations do not
    * move with the state. */
-  for (i64 i = 0; i < nz * nx; ++i) {
-    zx[i] = 0.0;
-  }
+  sdsge_zero_mat(zx, nz, nx);
   for (i64 i = 0; i < nx; ++i) {
     zx[(lag + i) * nx + i] = 1.0;
   }
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < nx; ++j) {
-      zx[(cur + i) * nx + j] = ghx[i * nx + j];
-    }
-  }
-  sdsge_matmul(ghx, hx, nnx, n, nx, nx);
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < nx; ++j) {
-      zx[(lead + i) * nx + j] = nnx[i * nx + j];
-    }
-  }
+  sdsge_so_copy(zx + cur * nx, ghx, n * nx);
+  sdsge_matmul(ghx, hx, zx + lead * nx, n, nx, nx);
 
   /* zu = dz/du: nothing lagged moves, the current block is the impact, the lead
    * block carries it forward, and the innovation block is the identity. */
-  for (i64 i = 0; i < nz * ne; ++i) {
-    zu[i] = 0.0;
-    zlead[i] = 0.0;
-  }
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < ne; ++j) {
-      zu[(cur + i) * ne + j] = bu[i * ne + j];
-      zlead[(lead + i) * ne + j] = bu[i * ne + j];
-    }
-  }
-  sdsge_matmul(ghx, bx, rhs, n, nx, ne); /* ghx @ bx, staged in rhs */
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 j = 0; j < ne; ++j) {
-      zu[(lead + i) * ne + j] = rhs[i * ne + j];
-    }
-  }
+  sdsge_zero_mat(zu, nz, ne);
+  sdsge_zero_mat(zlead, nz, ne);
+  sdsge_so_copy(zu + cur * ne, bu, n * ne);
+  sdsge_so_copy(zlead + lead * ne, bu, n * ne);
+  sdsge_matmul(ghx, bx, zu + lead * ne, n, nx, ne);
   for (i64 i = 0; i < ne; ++i) {
     zu[(eps + i) * ne + i] = 1.0;
   }
 
   /* A is the coefficient of every block, so it factors once. */
-  for (i64 i = 0; i < n * n; ++i) {
-    lu[i] = amat[i];
-  }
+  sdsge_so_copy(lu, amat, n * n);
   if (sdsge_lu_factor_inplace(lu, iarena, n) != SDSGE_LU_SUCCESS) {
     return SDSGE_SECOND_ORDER_SINGULAR;
   }
 
-  /* --- ghxx: A X + B X (hx (x) hx) = -f_xx (zx (x) zx) ---------------------
-   */
-  sdsge_contract2(f_xx, zx, nx, zx, nx, n, nz, stage, rhs);
+  /* --- ghxx: A X + B X (hx (x) hx) = -f_xx (zx (x) zx) -------------------- */
+  sdsge_contract2(f_xx, zx, nx, zx, nx, n, nz, work, rhs);
   for (i64 i = 0; i < n * nxx; ++i) {
     rhs[i] = -rhs[i];
   }
   const i64 rc = sdsge_sylvester_kron2(lu, iarena, bmat, hx, rhs, n, nx, ghxx,
-                                       p, iarena + n);
+                                       work, iarena + n);
   if (rc != SDSGE_SECOND_ORDER_OK) {
     return rc;
   }
 
   /* --- ghxu: A X = -f_xx (zx (x) zu) - B ghxx (hx (x) bu) ----------------- */
-  sdsge_contract2(f_xx, zx, nx, zu, ne, n, nz, stage, rhs);
-  sdsge_kron_right(ghxx, hx, nx, nx, bx, nx, ne, n, kron);
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 col = 0; col < nxu; ++col) {
-      f64 s = 0.0;
-      for (i64 j = 0; j < n; ++j) {
-        s += bmat[i * n + j] * kron[j * nxu + col];
-      }
-      rhs[i * nxu + col] = -rhs[i * nxu + col] - s;
-    }
-  }
-  sdsge_lu_solve(lu, iarena, rhs, sol, n, nxu);
+  sdsge_contract2(f_xx, zx, nx, zu, ne, n, nz, work, rhs);
+  sdsge_kron_right(ghxx, hx, nx, nx, bx, nx, ne, n, work, kron);
+  sdsge_matmul_acc(bmat, kron, 1.0, rhs, n, n, nxu);
+  sdsge_lu_solve(lu, iarena, rhs, sol, n, nxu); /* -X */
   for (i64 i = 0; i < nx * nxu; ++i) {
-    hxu[i] = sol[i];
+    hxu[i] = -sol[i];
   }
   for (i64 i = 0; i < ny * nxu; ++i) {
-    gxu[i] = sol[nx * nxu + i];
+    gxu[i] = -sol[nx * nxu + i];
   }
 
   /* --- ghuu: A X = -f_xx (zu (x) zu) - B ghxx (bu (x) bu) ----------------- */
-  sdsge_contract2(f_xx, zu, ne, zu, ne, n, nz, stage, rhs);
-  sdsge_kron_right(ghxx, bx, nx, ne, bx, nx, ne, n, kron);
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 col = 0; col < nuu; ++col) {
-      f64 s = 0.0;
-      for (i64 j = 0; j < n; ++j) {
-        s += bmat[i * n + j] * kron[j * nuu + col];
-      }
-      rhs[i * nuu + col] = -rhs[i * nuu + col] - s;
-    }
-  }
-  sdsge_lu_solve(lu, iarena, rhs, sol, n, nuu);
+  sdsge_contract2(f_xx, zu, ne, zu, ne, n, nz, work, rhs);
+  sdsge_kron_right(ghxx, bx, nx, ne, bx, nx, ne, n, work, kron);
+  sdsge_matmul_acc(bmat, kron, 1.0, rhs, n, n, nuu);
   for (i64 i = 0; i < n * nuu; ++i) {
-    ghuu[i] = sol[i];
+    rhs[i] = -rhs[i];
   }
-  for (i64 i = 0; i < nx * nuu; ++i) {
-    huu[i] = sol[i];
-  }
-  for (i64 i = 0; i < ny * nuu; ++i) {
-    guu[i] = sol[nx * nuu + i];
-  }
+  sdsge_lu_solve(lu, iarena, rhs, ghuu, n, nuu);
+  sdsge_so_copy(huu, ghuu, nx * nuu);
+  sdsge_so_copy(guu, ghuu + nx * nuu, ny * nuu);
 
   /* --- ghs2: (A + B) X = -(B ghuu + f_xx (zlead (x) zlead)) vec(Q) ---------
    * The risk correction is the only block that reads the covariance rather than
    * its factor, and only the lead block of the Hessian enters: the term is the
    * expectation of next period's innovation. */
-  sdsge_contract2(f_xx, zlead, ne, zlead, ne, n, nz, stage, kron);
-  for (i64 i = 0; i < n; ++i) {
-    f64 acc = 0.0;
-    for (i64 col = 0; col < nuu; ++col) {
-      f64 s = kron[i * nuu + col];
-      for (i64 j = 0; j < n; ++j) {
-        s += bmat[i * n + j] * ghuu[j * nuu + col];
-      }
-      acc += s * q[col];
-    }
-    rhs[i] = -acc;
-  }
+  sdsge_contract2(f_xx, zlead, ne, zlead, ne, n, nz, work, kron);
+  sdsge_matvec(kron, q, rhs, n, nuu);
+  sdsge_matvec(ghuu, q, sol, n, nuu);
+  sdsge_matvec_plus_vec(bmat, sol, rhs, kron, n, n);
   for (i64 i = 0; i < n * n; ++i) {
     lu[i] = amat[i] + bmat[i];
   }
   if (sdsge_lu_factor_inplace(lu, iarena, n) != SDSGE_LU_SUCCESS) {
     return SDSGE_SECOND_ORDER_RISK;
   }
-  sdsge_lu_solve_vec(lu, iarena, rhs, ghs2, n);
+  sdsge_lu_solve_vec(lu, iarena, kron, ghs2, n); /* -X */
   for (i64 i = 0; i < nx; ++i) {
-    hss[i] = ghs2[i];
+    hss[i] = -ghs2[i];
   }
   for (i64 i = 0; i < ny; ++i) {
-    gss[i] = ghs2[nx + i];
+    gss[i] = -ghs2[nx + i];
   }
 
   /* The split is a row cut at n_state: the states lead the canonical order. */
-  for (i64 i = 0; i < nx * nxx; ++i) {
-    hxx[i] = ghxx[i];
-  }
-  for (i64 i = 0; i < ny * nxx; ++i) {
-    gxx[i] = ghxx[nx * nxx + i];
-  }
+  sdsge_so_copy(hxx, ghxx, nx * nxx);
+  sdsge_so_copy(gxx, ghxx + nx * nxx, ny * nxx);
   return SDSGE_SECOND_ORDER_OK;
 }
