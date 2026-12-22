@@ -129,11 +129,10 @@ static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
 
     /* (I_m + (S_block (x) B^T)) vec = rhs, with vec taken row-major over (row
      * of the block, column of V). */
+    sdsge_zero_mat(sys, m, m);
     for (i64 r = 0; r < p; ++r) {
       for (i64 c = 0; c < w; ++c) {
         f64 *row = sys + (r * w + c) * m;
-        for (i64 k = 0; k < m; ++k)
-          row[k] = 0.0;
         row[r * w + c] += 1.0;
         for (i64 r2 = 0; r2 < p; ++r2) {
           const f64 s = S[(i0 + r) * n + i0 + r2];
@@ -154,12 +153,7 @@ static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
       f64 *ur = Ub + (i0 + r) * w;
       for (i64 c = 0; c < w; ++c)
         vr[c] = sol[r * w + c];
-      for (i64 c = 0; c < w; ++c) {
-        f64 acc = 0.0;
-        for (i64 k = 0; k < w; ++k)
-          acc += vr[k] * B[k * w + c];
-        ur[c] = acc;
-      }
+      sdsge_matvec_atb(B, vr, ur, w, w);
     }
   }
   return SDSGE_SECOND_ORDER_OK;
@@ -213,9 +207,7 @@ static void sdsge_kron2_correction(const f64 *SDSGE_RESTRICT T, const i64 nx,
                                    const i64 c1, const i64 p, const i64 c2,
                                    const i64 q, const f64 *SDSGE_RESTRICT Zout,
                                    f64 *SDSGE_RESTRICT out) {
-  for (i64 e = 0; e < p * q * n; ++e) {
-    out[e] = 0.0;
-  }
+  sdsge_zero_mat(out, p * q, n);
   for (i64 r = 0; r < p; ++r) {
     for (i64 i1 = c1; i1 < nx; ++i1) {
       const f64 t1 = T[i1 * nx + c1 + r];
@@ -282,9 +274,7 @@ static i64 sdsge_kron2_walk(const f64 *SDSGE_RESTRICT S,
     const i64 c2 = tblk[b2];
     const i64 q = tblk[b2 + 1] - c2;
 
-    for (i64 e = 0; e < nx * q * n; ++e) {
-      Zout[e] = 0.0;
-    }
+    sdsge_zero_mat(Zout, nx * q, n);
     for (i64 i1 = 0; i1 < nx; ++i1) {
       for (i64 i2 = c2 + q; i2 < nx; ++i2) {
         const f64 *vc = V + (i1 * nx + i2) * n;
@@ -519,9 +509,7 @@ i64 sdsge_second_order(
   /* zx = dz/dx: the lag block is the state selection, the current block the
    * rule, the lead block the rule applied twice, and the innovations do not
    * move with the state. */
-  for (i64 i = 0; i < nz * nx; ++i) {
-    zx[i] = 0.0;
-  }
+  sdsge_zero_mat(zx, nz, nx);
   for (i64 i = 0; i < nx; ++i) {
     zx[(lag + i) * nx + i] = 1.0;
   }
@@ -530,10 +518,8 @@ i64 sdsge_second_order(
 
   /* zu = dz/du: nothing lagged moves, the current block is the impact, the lead
    * block carries it forward, and the innovation block is the identity. */
-  for (i64 i = 0; i < nz * ne; ++i) {
-    zu[i] = 0.0;
-    zlead[i] = 0.0;
-  }
+  sdsge_zero_mat(zu, nz, ne);
+  sdsge_zero_mat(zlead, nz, ne);
   sdsge_so_copy(zu + cur * ne, bu, n * ne);
   sdsge_so_copy(zlead + lead * ne, bu, n * ne);
   sdsge_matmul(ghx, bx, zu + lead * ne, n, nx, ne);
