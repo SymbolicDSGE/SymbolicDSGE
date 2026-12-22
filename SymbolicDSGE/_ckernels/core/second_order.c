@@ -82,38 +82,39 @@ arena_size sdsge_second_order_arena_size(const i64 n, const i64 nx,
   const i64 nz = 3 * n + ne;
   const i64 nxx = nx * nx, nxu = nx * ne, nuu = ne * ne;
   const i64 big = n * nxx;
-  const i64 wide = nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
-  return make_sizer(n * nx            /* ghx */
-                        + 2 * n * n   /* A, Bm */
-                        + n * n       /* LU copy */
-                        + nz * nx     /* zx */
-                        + 2 * nz * ne /* zu, zlead */
-                        + n * nx      /* n-by-nx staging */
-                        + nz * wide   /* contraction stage */
+  const i64 wide =
+      nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
+  return make_sizer(n * nx             /* ghx */
+                        + 2 * n * n    /* A, Bm */
+                        + n * n        /* LU copy */
+                        + nz * nx      /* zx */
+                        + 2 * nz * ne  /* zu, zlead */
+                        + n * nx       /* n-by-nx staging */
+                        + nz * wide    /* contraction stage */
                         + 3 * n * wide /* rhs, kron staging, solution */
-                        + n * nxx     /* ghxx */
-                        + n * nuu     /* ghuu */
-                        + big * big   /* sylvester system */
-                        + 2 * big     /* its rhs and solution */
-                        + n,          /* ghs2 */
+                        + n * nxx      /* ghxx */
+                        + n * nuu      /* ghuu */
+                        + big * big    /* sylvester system */
+                        + 2 * big      /* its rhs and solution */
+                        + n,           /* ghs2 */
                     big > n ? big : n);
 }
 
-i64 sdsge_second_order(const f64 *SDSGE_RESTRICT a, const f64 *SDSGE_RESTRICT b,
-                       const f64 *SDSGE_RESTRICT f_xx,
-                       const f64 *SDSGE_RESTRICT gx, const f64 *SDSGE_RESTRICT hx,
-                       const f64 *SDSGE_RESTRICT bu, const f64 *SDSGE_RESTRICT q,
-                       const i64 n, const i64 nx, const i64 ne,
-                       f64 *SDSGE_RESTRICT gxx, f64 *SDSGE_RESTRICT hxx,
-                       f64 *SDSGE_RESTRICT gxu, f64 *SDSGE_RESTRICT hxu,
-                       f64 *SDSGE_RESTRICT guu, f64 *SDSGE_RESTRICT huu,
-                       f64 *SDSGE_RESTRICT gss, f64 *SDSGE_RESTRICT hss,
-                       f64 *SDSGE_RESTRICT arena, i64 *SDSGE_RESTRICT iarena) {
+i64 sdsge_second_order(
+    const f64 *SDSGE_RESTRICT a, const f64 *SDSGE_RESTRICT b,
+    const f64 *SDSGE_RESTRICT f_xx, const f64 *SDSGE_RESTRICT gx,
+    const f64 *SDSGE_RESTRICT hx, const f64 *SDSGE_RESTRICT bu,
+    const f64 *SDSGE_RESTRICT q, const i64 n, const i64 nx, const i64 ne,
+    f64 *SDSGE_RESTRICT gxx, f64 *SDSGE_RESTRICT hxx, f64 *SDSGE_RESTRICT gxu,
+    f64 *SDSGE_RESTRICT hxu, f64 *SDSGE_RESTRICT guu, f64 *SDSGE_RESTRICT huu,
+    f64 *SDSGE_RESTRICT gss, f64 *SDSGE_RESTRICT hss, f64 *SDSGE_RESTRICT arena,
+    i64 *SDSGE_RESTRICT iarena) {
   const i64 ny = n - nx;
   const i64 nz = 3 * n + ne;
   const i64 nxx = nx * nx, nxu = nx * ne, nuu = ne * ne;
   const i64 big = n * nxx;
-  const i64 wide = nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
+  const i64 wide =
+      nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
   const i64 lag = 0, cur = n, lead = 2 * n, eps = 3 * n;
   /* The state rows of the impact, which is where a shock has to land to move
    * anything forward. Row-major puts them at the head of bu. */
@@ -250,7 +251,7 @@ i64 sdsge_second_order(const f64 *SDSGE_RESTRICT a, const f64 *SDSGE_RESTRICT b,
   if (sdsge_lu_factor_inplace(sys, iarena, big) != SDSGE_LU_SUCCESS) {
     return SDSGE_SECOND_ORDER_SINGULAR;
   }
-  sdsge_lu_solve(sys, iarena, sysrhs, syssol, big, 1);
+  sdsge_lu_solve_vec(sys, iarena, sysrhs, syssol, big);
   for (i64 i = 0; i < big; ++i) {
     ghxx[i] = syssol[i];
   }
@@ -263,7 +264,7 @@ i64 sdsge_second_order(const f64 *SDSGE_RESTRICT a, const f64 *SDSGE_RESTRICT b,
     return SDSGE_SECOND_ORDER_SINGULAR;
   }
 
-  /* --- ghxu: A X = -f_xx (zx (x) zu) - B ghxx (hx (x) bu) ------------------ */
+  /* --- ghxu: A X = -f_xx (zx (x) zu) - B ghxx (hx (x) bu) ----------------- */
   sdsge_contract2(f_xx, zx, nx, zu, ne, n, nz, stage, rhs);
   sdsge_kron_right(ghxx, hx, nx, nx, bx, nx, ne, n, kron);
   for (i64 i = 0; i < n; ++i) {
@@ -283,7 +284,7 @@ i64 sdsge_second_order(const f64 *SDSGE_RESTRICT a, const f64 *SDSGE_RESTRICT b,
     gxu[i] = sol[nx * nxu + i];
   }
 
-  /* --- ghuu: A X = -f_xx (zu (x) zu) - B ghxx (bu (x) bu) ------------------ */
+  /* --- ghuu: A X = -f_xx (zu (x) zu) - B ghxx (bu (x) bu) ----------------- */
   sdsge_contract2(f_xx, zu, ne, zu, ne, n, nz, stage, rhs);
   sdsge_kron_right(ghxx, bx, nx, ne, bx, nx, ne, n, kron);
   for (i64 i = 0; i < n; ++i) {
@@ -328,7 +329,7 @@ i64 sdsge_second_order(const f64 *SDSGE_RESTRICT a, const f64 *SDSGE_RESTRICT b,
   if (sdsge_lu_factor_inplace(lu, iarena, n) != SDSGE_LU_SUCCESS) {
     return SDSGE_SECOND_ORDER_RISK;
   }
-  sdsge_lu_solve(lu, iarena, rhs, ghs2, n, 1);
+  sdsge_lu_solve_vec(lu, iarena, rhs, ghs2, n);
   for (i64 i = 0; i < nx; ++i) {
     hss[i] = ghs2[i];
   }

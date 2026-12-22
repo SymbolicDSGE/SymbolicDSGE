@@ -813,7 +813,7 @@ i64 sdsge_moments_so_mean(const sdsge_moments_so_spec *spec,
   if (sdsge_lu_factor_inplace(LU, piv, ns) != SDSGE_LU_SUCCESS) {
     return SDSGE_LYAPUNOV_SINGULAR;
   }
-  sdsge_lu_solve(LU, piv, b, x, ns, 1);
+  sdsge_lu_solve_vec(LU, piv, b, x, ns);
 
   for (i64 o = 0; o < no; ++o) {
     out[o] = sdsge_dot(spec->G + o * ns, x, ns) +

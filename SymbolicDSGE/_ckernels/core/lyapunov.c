@@ -330,7 +330,7 @@ static i64 lyap3_leaf(const f64 *SDSGE_RESTRICT K, const f64 *SDSGE_RESTRICT T,
   if (sdsge_lu_factor_inplace(M, piv, d) != SDSGE_LU_SUCCESS) {
     return SDSGE_LYAPUNOV_SINGULAR;
   }
-  sdsge_lu_solve(M, piv, B, Z, d, 1);
+  sdsge_lu_solve_vec(M, piv, B, Z, d);
   return SDSGE_LYAPUNOV_OK;
 }
 

@@ -112,12 +112,9 @@ void sdsge_syrk_downdate(const f64 *P, const f64 *W, f64 *out, i64 n, i64 m);
 /* ---- Gram-matrix / normal-equation helpers (regression, diagnostics) ----
  */
 
-/* G(p,p) := X(n,p)^T X(n,p). Lower triangle accumulated row-by-row (matching
- * the numba xtx_xty summation order), then mirrored to full symmetric. */
+/* G(p,p) := X(n,p)^T X(n,p). Lower triangle accumulated row-by-row and mirrored
+ * to full symmetric. */
 void sdsge_gram(const f64 *X, f64 *G, i64 n, i64 p);
-
-/* g(p) := X(n,p)^T y(n) */
-void sdsge_gram_rhs(const f64 *X, const f64 *y, f64 *g, i64 n, i64 p);
 
 /* Solve the SPD system G(p,p) coef = g(p) via Cholesky. coef(p) is the output
  * (may alias g); scratch_L(p,p) holds the factor. Returns SDSGE_OK or
@@ -147,6 +144,12 @@ i64 sdsge_lu_factor_inplace(f64 *SDSGE_RESTRICT A, i64 *SDSGE_RESTRICT pivot,
 void sdsge_lu_solve(const f64 *SDSGE_RESTRICT LU, const i64 *SDSGE_RESTRICT piv,
                     const f64 *SDSGE_RESTRICT B, f64 *SDSGE_RESTRICT X,
                     const i64 n, const i64 m);
+
+/* Single right-hand side specialization, x(n) := LU \ b(n). */
+void sdsge_lu_solve_vec(const f64 *SDSGE_RESTRICT LU,
+                        const i64 *SDSGE_RESTRICT piv,
+                        const f64 *SDSGE_RESTRICT b, f64 *SDSGE_RESTRICT x,
+                        const i64 n);
 
 /* Status codes are SDSGE_LU_* and SDSGE_NOT_PD from sdsge_common.h, shared
  * with the complex factorization. */

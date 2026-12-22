@@ -48,7 +48,7 @@ int sdsge_bg_stat(const f64 *SDSGE_RESTRICT eps, const f64 *SDSGE_RESTRICT X,
   }
 
   sdsge_gram(design, G, n, p);
-  sdsge_gram_rhs(design, eps, g, n, p);
+  sdsge_matvec_atb(design, eps, g, n, p);
   if (sdsge_chol_solve(G, g, coef, L, p) != SDSGE_OK) {
     return DIAG_FALLBACK;
   }
@@ -107,7 +107,7 @@ int sdsge_bp_aux(const f64 *SDSGE_RESTRICT eps, const f64 *SDSGE_RESTRICT X_aug,
     gvec[r] = (eps[r] * eps[r]) / sigma2;
 
   sdsge_gram(X_aug, G, n, p);
-  sdsge_gram_rhs(X_aug, gvec, rhs, n, p);
+  sdsge_matvec_atb(X_aug, gvec, rhs, n, p);
   if (sdsge_chol_solve(G, rhs, coef, L, p) != SDSGE_OK) {
     return DIAG_FALLBACK;
   }
@@ -167,7 +167,7 @@ static int chow_segment_rss(const f64 *SDSGE_RESTRICT y_seg,
                             f64 *SDSGE_RESTRICT g, f64 *SDSGE_RESTRICT coef,
                             f64 *SDSGE_RESTRICT rss_out) {
   sdsge_gram(X_seg, G, rows, p);
-  sdsge_gram_rhs(X_seg, y_seg, g, rows, p);
+  sdsge_matvec_atb(X_seg, y_seg, g, rows, p);
   int status = sdsge_chol_solve(G, g, coef, L, p);
   if (status != SDSGE_OK)
     return status;
@@ -236,7 +236,7 @@ static int ols_residual_sigma(const f64 *SDSGE_RESTRICT y,
                               f64 *SDSGE_RESTRICT g, f64 *SDSGE_RESTRICT coef,
                               f64 *SDSGE_RESTRICT sigma_out) {
   sdsge_gram(X, G, T, p);
-  sdsge_gram_rhs(X, y, g, T, p);
+  sdsge_matvec_atb(X, y, g, T, p);
   int status = sdsge_chol_solve(G, g, coef, L, p);
   if (status != SDSGE_OK)
     return status;
@@ -390,7 +390,7 @@ int sdsge_recursive_residuals(const f64 *SDSGE_RESTRICT y,
 
   /* Seed from the first p rows: P = (X_p' X_p)^-1, beta = P X_p' y_p. */
   sdsge_gram(X, G, p, p);
-  sdsge_gram_rhs(X, y, Xty, p, p);
+  sdsge_matvec_atb(X, y, Xty, p, p);
   if (sdsge_chol_inv(G, P, L, p) != SDSGE_OK) {
     return DIAG_FALLBACK;
   }

@@ -281,8 +281,8 @@ int sdsge_wald_stat_from_mean_and_cov(
         SDSGE_LU_SUCCESS) {
       return DIAG_LINALG;
     }
-    sdsge_lu_solve(factor_scratch, pivot_scratch, dev_scratch, solved_scratch,
-                   p, 1);
+    sdsge_lu_solve_vec(factor_scratch, pivot_scratch, dev_scratch,
+                       solved_scratch, p);
   }
 
   /* Stat = n * dev^T omega^-1 dev. */
@@ -336,8 +336,7 @@ arena_size sdsge_wald_covariance_hac_arena_size(const i64 n, const i64 q) {
   return make_sizer(n * q + n * v + 3 * v * v + 5 * v, v);
 }
 
-arena_size sdsge_wald_second_moment_hac_arena_size(const i64 n,
-                                                     const i64 q) {
+arena_size sdsge_wald_second_moment_hac_arena_size(const i64 n, const i64 q) {
   const i64 v = q * (q + 1) / 2;
   return make_sizer(n * v + 3 * v * v + 5 * v, v);
 }

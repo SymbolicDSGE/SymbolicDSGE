@@ -16,12 +16,16 @@
  * Each data line is: kernel, n (or rowsxinnerxcols with --panel), work, output
  * checksum, then the per-call time in ns of each batch. A batch repeats the
  * call for at least T ns. --sizes replaces the square sweep; --panel times the
- * transposed products over the product of rows, inner, and cols instead. */
+ * transposed products over the product of rows, inner, and cols instead. The
+ * LU and trmm panels read those three as order, repeats against one setup, and
+ * right-hand sides. */
 
 #include "sdsge_blas.h"
 #include "sdsge_common.h"
 #include "sdsge_linalg.h"
+#include "sdsge_tune.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,7 +81,7 @@ typedef struct {
   i64 n;
   lapack_int n32;
   f64 *A, *B, *C, *S, *L, *x, *y; /* S = A A^T + n I is SPD, L its factor */
-  f64 *w, *v;                     /* n*n and n outputs */
+  f64 *w, *v, *u;                 /* n*n scratch, n and n*n outputs */
   i64 *piv64;
   lapack_int *piv32;
 } bench;
@@ -106,6 +110,7 @@ static void bench_init(bench *b, i64 n) {
   b->S = malloc(nn);
   b->L = malloc(nn);
   b->w = malloc(nn);
+  b->u = malloc(nn);
   b->x = malloc(nv);
   b->y = malloc(nv);
   b->v = malloc(nv);
@@ -144,6 +149,7 @@ static void bench_free(bench *b) {
   free(b->S);
   free(b->L);
   free(b->w);
+  free(b->u);
   free(b->x);
   free(b->y);
   free(b->v);
@@ -234,6 +240,45 @@ static f64 k_trsm_left_lower(bench *b, f64 *t) {
   return checksum(b->w, n * n);
 }
 
+static f64 k_trmm_lower(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(b->w, b->C, nn);
+          sdsge_trmm_lower_inplace(b->L, b->w, 0.5, n, n));
+  return checksum(b->w, n * n);
+}
+
+/* x := alpha * L @ x two ways, since dtrmv carries no alpha: against a scal
+ * after it, and against a one-column dtrmm, which does carry one. */
+static f64 k_trmv_dtrmv(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nv = (size_t)n * sizeof(f64);
+#ifdef SDSGE_BENCH_BLAS
+  TIME_IT(t, memcpy(b->v, b->y, nv);
+          sdsgeob_cblas_dtrmv(CblasRowMajor, CblasLower, CblasNoTrans,
+                              CblasNonUnit, b->n32, b->L, b->n32, b->v, 1);
+          sdsgeob_cblas_dscal(b->n32, 0.5, b->v, 1));
+#else
+  TIME_IT(t, memcpy(b->v, b->y, nv);
+          sdsge_trmv_lower_inplace(b->L, b->v, 0.5, n));
+#endif
+  return checksum(b->v, n);
+}
+
+static f64 k_trmv_dtrmm(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nv = (size_t)n * sizeof(f64);
+#ifdef SDSGE_BENCH_BLAS
+  TIME_IT(t, memcpy(b->v, b->y, nv); sdsgeob_cblas_dtrmm(
+              CblasRowMajor, CblasLeft, CblasLower, CblasNoTrans, CblasNonUnit,
+              b->n32, 1, 0.5, b->L, b->n32, b->v, 1));
+#else
+  TIME_IT(t, memcpy(b->v, b->y, nv);
+          sdsge_trmv_lower_inplace(b->L, b->v, 0.5, n));
+#endif
+  return checksum(b->v, n);
+}
+
 static f64 k_syrk_downdate(bench *b, f64 *t) {
   const i64 n = b->n;
   TIME_IT(t, sdsge_syrk_downdate(b->S, b->A, b->w, n, n));
@@ -312,24 +357,37 @@ static f64 k_chol_solve(bench *b, f64 *t) {
   return checksum(b->v, n);
 }
 
-/* LAPACK factors the column-major view A^T; trans 'T' solves A x = y. */
-static f64 k_lu_solve(bench *b, f64 *t) {
+/* The builds leave different factors behind, ours of A and dgetrf's of A^T, so
+ * the comparable quantity is log|det| off the diagonal they share. */
+static f64 log_abs_det(const f64 *LU, i64 n) {
+  f64 s = 0.0;
+  for (i64 i = 0; i < n; ++i)
+    s += log(fabs(LU[i * n + i]));
+  return s;
+}
+
+static f64 k_lu_factor(bench *b, f64 *t) {
   const i64 n = b->n;
   const size_t nn = (size_t)(n * n) * sizeof(f64);
-#ifdef SDSGE_BENCH_BLAS
-  const size_t nv = (size_t)n * sizeof(f64);
-  const char trans = 'T';
-  const lapack_int one = 1;
-  lapack_int info;
-  TIME_IT(t, memcpy(b->w, b->A, nn); memcpy(b->v, b->y, nv);
-          sdsgeob_dgetrf_(&b->n32, &b->n32, b->w, &b->n32, b->piv32, &info);
-          sdsgeob_dgetrs_(&trans, &b->n32, &one, b->w, &b->n32, b->piv32, b->v,
-                          &b->n32, &info, 1));
-#else
+  TIME_IT(t, memcpy(b->w, b->A, nn);
+          sdsge_lu_factor_inplace(b->w, b->piv64, n));
+  return log_abs_det(b->w, n);
+}
+
+static f64 k_lu_solve_vec(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
   TIME_IT(t, memcpy(b->w, b->A, nn); sdsge_lu_factor_inplace(b->w, b->piv64, n);
-          sdsge_lu_solve(b->w, b->piv64, b->y, b->v, n, 1));
-#endif
+          sdsge_lu_solve_vec(b->w, b->piv64, b->y, b->v, n));
   return checksum(b->v, n);
+}
+
+static f64 k_lu_solve_mat(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(b->w, b->A, nn); sdsge_lu_factor_inplace(b->w, b->piv64, n);
+          sdsge_lu_solve(b->w, b->piv64, b->B, b->u, n, n));
+  return checksum(b->u, n * n);
 }
 
 /* A B^T + C where the result is symmetric by construction. Both arms write the
@@ -368,39 +426,54 @@ static f64 k_matmul_abt_plus_c_sym(bench *b, f64 *t) {
   return checksum(b->w, n * n);
 }
 
-/* work = n^order: the quantity the kernel's threshold compares against.
- * threshold names the sdsge_linalg.c macro; NULL marks a candidate. */
+/* Both tables name a threshold and carry the value this build resolved it to,
+ * from the one token THRESH stringizes. NO_THRESH marks a
+ * candidate, which does not dispatch. */
+#define THRESH(x) #x, (i64)(x)
+#define NO_THRESH NULL, 0
+
+/* work = n^order: the quantity the kernel's threshold compares against. */
 typedef struct {
   const char *name;
   int order;
   const char *threshold;
+  i64 limit;
   f64 (*run)(bench *, f64 *);
 } kernel;
 
 static const kernel KERNELS[] = {
-    {"matmul", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul},
-    {"matmul_plus_c", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul_plus_c},
-    {"matmul_acc", 3, "SDSGE_BLAS_GEMM_NN_WORK", k_matmul_acc},
-    {"matmul_atb", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_atb},
-    {"matmul_abt", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt},
-    {"matmul_abt_plus_c", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_plus_c},
-    {"matmul_atb_acc", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_atb_acc},
-    {"matmul_abt_acc", 3, "SDSGE_BLAS_GEMM_TRANS_WORK", k_matmul_abt_acc},
-    {"trsm_right_lower_t", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK",
+    {"matmul", 3, THRESH(SDSGE_BLAS_GEMM_NN_WORK), k_matmul},
+    {"matmul_plus_c", 3, THRESH(SDSGE_BLAS_GEMM_NN_WORK), k_matmul_plus_c},
+    {"matmul_acc", 3, THRESH(SDSGE_BLAS_GEMM_NN_WORK), k_matmul_acc},
+    {"matmul_atb", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_atb},
+    {"matmul_abt", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_abt},
+    {"matmul_abt_plus_c", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK),
+     k_matmul_abt_plus_c},
+    {"matmul_atb_acc", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_atb_acc},
+    {"matmul_abt_acc", 3, THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), k_matmul_abt_acc},
+    {"trsm_right_lower_t", 3, THRESH(SDSGE_BLAS_TRSM_RIGHT_WORK),
      k_trsm_right_lower_t},
-    {"trsm_right_lower", 3, "SDSGE_BLAS_TRSM_RIGHT_WORK", k_trsm_right_lower},
-    {"trsm_left_lower", 3, "SDSGE_BLAS_TRSM_LEFT_WORK", k_trsm_left_lower},
-    {"syrk_downdate", 3, "SDSGE_BLAS_SYRK_WORK", k_syrk_downdate},
-    {"matvec", 2, "SDSGE_BLAS_GEMV_N_WORK", k_matvec},
-    {"matvec_plus_vec", 2, "SDSGE_BLAS_GEMV_N_WORK", k_matvec_plus_vec},
-    {"matvec_atb", 2, "SDSGE_BLAS_GEMV_T_WORK", k_matvec_atb},
-    {"matvec_atb_plus_vec", 2, "SDSGE_BLAS_GEMV_T_WORK", k_matvec_atb_plus_vec},
-    {"chol", 1, "SDSGE_LAPACK_CHOL_ORDER", k_chol},
-    {"dot", 1, NULL, k_dot},
-    {"forward_subst", 2, NULL, k_forward_subst},
-    {"chol_solve", 1, NULL, k_chol_solve},
-    {"lu_solve", 1, NULL, k_lu_solve},
-    {"matmul_abt_plus_c_sym", 3, NULL, k_matmul_abt_plus_c_sym},
+    {"trsm_right_lower", 3, THRESH(SDSGE_BLAS_TRSM_RIGHT_WORK),
+     k_trsm_right_lower},
+    {"trsm_left_lower", 3, THRESH(SDSGE_BLAS_TRSM_LEFT_WORK),
+     k_trsm_left_lower},
+    {"trmm_lower", 3, THRESH(SDSGE_BLAS_TRMM_LEFT_ORDER), k_trmm_lower},
+    {"trmv_dtrmv", 2, NO_THRESH, k_trmv_dtrmv},
+    {"trmv_dtrmm", 2, NO_THRESH, k_trmv_dtrmm},
+    {"syrk_downdate", 3, THRESH(SDSGE_BLAS_SYRK_WORK), k_syrk_downdate},
+    {"matvec", 2, THRESH(SDSGE_BLAS_GEMV_N_WORK), k_matvec},
+    {"matvec_plus_vec", 2, THRESH(SDSGE_BLAS_GEMV_N_WORK), k_matvec_plus_vec},
+    {"matvec_atb", 2, THRESH(SDSGE_BLAS_GEMV_T_WORK), k_matvec_atb},
+    {"matvec_atb_plus_vec", 2, THRESH(SDSGE_BLAS_GEMV_T_WORK),
+     k_matvec_atb_plus_vec},
+    {"chol", 1, THRESH(SDSGE_LAPACK_CHOL_ORDER), k_chol},
+    {"dot", 1, NO_THRESH, k_dot},
+    {"forward_subst", 2, NO_THRESH, k_forward_subst},
+    {"chol_solve", 1, NO_THRESH, k_chol_solve},
+    {"lu_factor", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_factor},
+    {"lu_solve_vec", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_solve_vec},
+    {"lu_solve_mat", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_solve_mat},
+    {"matmul_abt_plus_c_sym", 3, NO_THRESH, k_matmul_abt_plus_c_sym},
 };
 
 #define N_KERNELS (sizeof(KERNELS) / sizeof(KERNELS[0]))
@@ -410,6 +483,9 @@ static const kernel KERNELS[] = {
 typedef struct {
   i64 rows, inner, cols;
   f64 *A, *B, *C, *w;
+  f64 *M, *LU; /* rows-by-rows, pristine and working */
+  i64 *piv;
+  f64 *G; /* gram: C is X(rows, cols), G is cols-by-cols */
 } panel;
 
 static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
@@ -427,6 +503,12 @@ static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
     q->B[i] = uniform();
   for (i64 i = 0; i < rows * cols; ++i)
     q->C[i] = uniform();
+  q->M = malloc((size_t)(rows * rows) * sizeof(f64));
+  q->LU = malloc((size_t)(rows * rows) * sizeof(f64));
+  q->piv = malloc((size_t)rows * sizeof(i64));
+  for (i64 i = 0; i < rows * rows; ++i)
+    q->M[i] = uniform();
+  q->G = malloc((size_t)(cols * cols) * sizeof(f64));
 }
 
 static void panel_free(panel *q) {
@@ -434,6 +516,10 @@ static void panel_free(panel *q) {
   free(q->B);
   free(q->C);
   free(q->w);
+  free(q->M);
+  free(q->LU);
+  free(q->piv);
+  free(q->G);
 }
 
 static f64 p_matmul_abt(panel *q, f64 *t) {
@@ -454,15 +540,64 @@ static f64 p_matmul_abt_acc(panel *q, f64 *t) {
   return checksum(q->w, q->rows * q->cols);
 }
 
+/* One factorization of M(n,n) against `inner` solves of C(n,m) into w(n,m),
+ * the shape the nD callers run. The cost per solve is the slope across inner,
+ * which nets the factorization out without reading it off another kernel. */
+static void lu_solve_inner(panel *q) {
+  for (i64 s = 0; s < q->inner; ++s) {
+    sdsge_lu_solve(q->LU, q->piv, q->C, q->w, q->rows, q->cols);
+  }
+}
+
+static f64 p_lu_solve_mat(panel *q, f64 *t) {
+  const i64 n = q->rows;
+  const size_t nn = (size_t)(n * n) * sizeof(f64);
+  TIME_IT(t, memcpy(q->LU, q->M, nn); sdsge_lu_factor_inplace(q->LU, q->piv, n);
+          lu_solve_inner(q));
+  return checksum(q->w, n * q->cols);
+}
+
+/* `inner` products of M(n,n) against C(n,m) into w(n,m), the shape the
+ * unscented cache builds. The cost per product is the slope across inner,
+ * which leaves the restore out. */
+static void trmm_inner(panel *q) {
+  for (i64 s = 0; s < q->inner; ++s) {
+    sdsge_trmm_lower_inplace(q->M, q->w, 0.5, q->rows, q->cols);
+  }
+}
+
+static f64 p_trmm_lower(panel *q, f64 *t) {
+  const size_t nw = (size_t)(q->rows * q->cols) * sizeof(f64);
+  TIME_IT(t, memcpy(q->w, q->C, nw); trmm_inner(q));
+  return checksum(q->w, q->rows * q->cols);
+}
+
+/* X is C(rows, cols), so rows is the observation count and cols the predictor
+ * count of the regression and diagnostic sites. inner repeats the product
+ * against one fixture. */
+static void gram_inner(panel *q) {
+  for (i64 s = 0; s < q->inner; ++s)
+    sdsge_gram(q->C, q->G, q->rows, q->cols);
+}
+
+static f64 p_gram(panel *q, f64 *t) {
+  TIME_IT(t, gram_inner(q));
+  return checksum(q->G, q->cols * q->cols);
+}
+
 typedef struct {
   const char *name;
   const char *threshold;
+  i64 limit;
   f64 (*run)(panel *, f64 *);
 } panel_kernel;
 
 static const panel_kernel PANEL_KERNELS[] = {
-    {"matmul_abt", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt},
-    {"matmul_abt_acc", "SDSGE_BLAS_GEMM_TRANS_WORK", p_matmul_abt_acc},
+    {"matmul_abt", THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), p_matmul_abt},
+    {"matmul_abt_acc", THRESH(SDSGE_BLAS_GEMM_TRANS_WORK), p_matmul_abt_acc},
+    {"lu_solve_mat", THRESH(SDSGE_LAPACK_LU_ORDER), p_lu_solve_mat},
+    {"trmm_lower", THRESH(SDSGE_BLAS_TRMM_LEFT_ORDER), p_trmm_lower},
+    {"gram", THRESH(SDSGE_BLAS_GRAM_WORK), p_gram},
 };
 
 #define N_PANEL_KERNELS (sizeof(PANEL_KERNELS) / sizeof(PANEL_KERNELS[0]))
@@ -576,7 +711,8 @@ int main(int argc, char **argv) {
     const char *name = panel_mode ? PANEL_KERNELS[k].name : KERNELS[k].name;
     const char *thr =
         panel_mode ? PANEL_KERNELS[k].threshold : KERNELS[k].threshold;
-    printf("# kernel %s %s\n", name, thr ? thr : "-");
+    const i64 lim = panel_mode ? PANEL_KERNELS[k].limit : KERNELS[k].limit;
+    printf("# kernel %s %s %lld\n", name, thr ? thr : "-", (long long)lim);
   }
 
   f64 t[MAX_BATCHES];
