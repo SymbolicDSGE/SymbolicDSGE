@@ -5,10 +5,14 @@
  */
 
 #include "second_order.h"
+#include "../_common/sdsge_blas.h"   /* dgees */
 #include "../_common/sdsge_linalg.h" /* sdsge_matmul, LU */
+#include <string.h>                  /* memcpy */
 
-/* Second-order perturbation by the chain rule of Juillard and Kamenik (2004),
- * following Dynare's dyn_second_order_solver.m block for block.
+#define SDSGE_SO_LWORK_PER_N 64
+
+/* Second-order perturbation by the chain rule Juillard and Kamenik (2004),
+ * with algorithmic references to Dynare's dyn_second_order_solver.m
  *
  * The Hessian `f_xx` spans z = (lag, cur, lead, eps), so the contraction to
  * state space is one product against zx = dz/dx and zu = dz/du. Nothing is
@@ -77,27 +81,398 @@ static void sdsge_kron_right(const f64 *SDSGE_RESTRICT x,
   }
 }
 
+/* ---- ghxx by the Kronecker-structured Sylvester solve ------------------
+ *
+ * The block is X + M X (hx (x) hx) = R with M = A^-1 B and R = A^-1 C. Real
+ * Schur on both sides, M = U S U^T and hx = Q T Q^T, turns it into
+ *
+ *     V + S V (T (x) T) = U^T R (Q (x) Q),    V = U^T X (Q (x) Q)
+ *
+ * which separates over T's diagonal blocks: the column group belonging to
+ * blocks J1 and J2 depends only on groups at or after it.
+ *
+ * S and T are lower quasi-triangular here, and the vector buffers hold U^T and
+ * Q^T. Neither leaves this block. The wide arrays are held with the Kronecker
+ * index as the row, nxx by n, so a column of V is contiguous for the recursion
+ * that walks them.
+ */
+
+/* Starts of S's diagonal blocks, 1x1 or 2x2. S is lower, so a superdiagonal
+ * entry opens a 2x2: dgees leaves the rest of the upper triangle at zero. */
+static i64 sdsge_qt_blocks(const f64 *SDSGE_RESTRICT S, const i64 n,
+                           i64 *SDSGE_RESTRICT blk) {
+  i64 nb = 0;
+  for (i64 i = 0; i < n;) {
+    blk[nb++] = i;
+    i += (i + 1 < n && S[i * n + i + 1] != 0.0) ? 2 : 1;
+  }
+  blk[nb] = n;
+  return nb;
+}
+
+/* The block system at its widest, a 2x2 block of S against w columns, plus its
+ * right-hand side and solution held apart: the LU solve may not alias them.
+ * The u = v B cache for every row of V follows. */
+static inline arena_size sdsge_qt_sylv_group_arena_size(const i64 n,
+                                                        const i64 w) {
+  const i64 m = 2 * w;
+  return make_sizer(m * m + 2 * m + n * w, m);
+}
+
+/* Solve V(n,w) + S V B = V for S(n,n) lower quasi-triangular and B(w,w), in
+ * place on V. Returns SDSGE_SECOND_ORDER_SINGULAR on failure. */
+static i64 sdsge_qt_sylv_group(const f64 *SDSGE_RESTRICT S, const i64 n,
+                               const i64 *SDSGE_RESTRICT blk, const i64 nb,
+                               const f64 *SDSGE_RESTRICT B, const i64 w,
+                               f64 *SDSGE_RESTRICT V, f64 *SDSGE_RESTRICT arena,
+                               i64 *SDSGE_RESTRICT iarena) {
+  f64 *sys = arena;
+  f64 *Ub = arena + 4 * w * w + 4 * w;
+  for (i64 b = 0; b < nb; ++b) {
+    const i64 i0 = blk[b];
+    const i64 p = blk[b + 1] - i0; /* 1 or 2 */
+    const i64 m = p * w;
+    f64 *SDSGE_RESTRICT rhs = arena + m * m;
+    f64 *SDSGE_RESTRICT sol = rhs + m;
+
+    /* rhs: the block's own rows of V, less S's columns ahead of the block
+     * against the cached Ub. */
+    for (i64 r = 0; r < p; ++r) {
+      const f64 *Sr = S + (i0 + r) * n;
+      f64 *dst = rhs + r * w;
+      for (i64 c = 0; c < w; ++c)
+        dst[c] = V[(i0 + r) * w + c];
+      for (i64 k = 0; k < i0; ++k) {
+        const f64 s = Sr[k];
+        if (s == 0.0)
+          continue;
+        const f64 *uk = Ub + k * w;
+        for (i64 c = 0; c < w; ++c)
+          dst[c] -= s * uk[c];
+      }
+    }
+
+    /* (I_m + (S_block (x) B^T)) vec = rhs, with vec taken row-major over (row
+     * of the block, column of V). */
+    for (i64 r = 0; r < p; ++r) {
+      for (i64 c = 0; c < w; ++c) {
+        f64 *row = sys + (r * w + c) * m;
+        for (i64 k = 0; k < m; ++k)
+          row[k] = 0.0;
+        row[r * w + c] += 1.0;
+        for (i64 r2 = 0; r2 < p; ++r2) {
+          const f64 s = S[(i0 + r) * n + i0 + r2];
+          if (s == 0.0)
+            continue;
+          for (i64 c2 = 0; c2 < w; ++c2)
+            row[r2 * w + c2] += s * B[c2 * w + c];
+        }
+      }
+    }
+    if (sdsge_lu_factor_inplace(sys, iarena, m) != SDSGE_LU_SUCCESS)
+      return SDSGE_SECOND_ORDER_SINGULAR;
+    sdsge_lu_solve_vec(sys, iarena, rhs, sol, m);
+
+    /* Land the rows and cache u = v B for the rows below. */
+    for (i64 r = 0; r < p; ++r) {
+      f64 *vr = V + (i0 + r) * w;
+      f64 *ur = Ub + (i0 + r) * w;
+      for (i64 c = 0; c < w; ++c)
+        vr[c] = sol[r * w + c];
+      for (i64 c = 0; c < w; ++c) {
+        f64 acc = 0.0;
+        for (i64 k = 0; k < w; ++k)
+          acc += vr[k] * B[k * w + c];
+        ur[c] = acc;
+      }
+    }
+  }
+  return SDSGE_SECOND_ORDER_OK;
+}
+
+static void sdsge_transpose(const f64 *SDSGE_RESTRICT in, const i64 rows,
+                            const i64 cols, f64 *SDSGE_RESTRICT out) {
+  for (i64 r = 0; r < rows; ++r) {
+    for (i64 c = 0; c < cols; ++c) {
+      out[c * rows + r] = in[r * cols + c];
+    }
+  }
+}
+
+/* One Kronecker factor of the row index rotated by Q, which dgees left stored
+ * transposed. Axis 0 reads the array as nx by nx*n, so the outer factor is a
+ * single product; axis 1 runs one product per outer index over nx by n blocks.
+ * `tr` applies Q where the default applies Q^T. `out` must not alias `in`. */
+static void sdsge_kron2_rotate(const f64 *SDSGE_RESTRICT in,
+                               const f64 *SDSGE_RESTRICT Qt, const i64 nx,
+                               const i64 n, const int axis, const int tr,
+                               f64 *SDSGE_RESTRICT out) {
+  if (axis == 0) {
+    if (tr)
+      sdsge_matmul_atb(Qt, in, out, nx, nx, nx * n);
+    else
+      sdsge_matmul(Qt, in, out, nx, nx, nx * n);
+    return;
+  }
+  for (i64 a = 0; a < nx; ++a) {
+    const f64 *src = in + a * nx * n;
+    f64 *dst = out + a * nx * n;
+    if (tr) {
+      sdsge_matmul_atb(Qt, src, dst, nx, nx, n);
+    } else {
+      sdsge_matmul(Qt, src, dst, nx, nx, n);
+    }
+  }
+}
+
+/* The already-solved part of S V (T (x) T) for one column group, which the
+ * group's own system does not carry. Zout[i1*q + k] is the n-vector sum over i2
+ * past the J2 block of V's column (i1,i2) scaled by T[i2][c2+k], built once per
+ * J2 pass out of columns that are all finished. What this adds is the J2
+ * block's own columns, for the row blocks past J1 only, which the pass has
+ * solved by the time it reaches J1. Terms with both indices inside the two
+ * blocks are the group's system and stay out. `out` is w n-vectors, row-major
+ * over (r, k). S is applied by the caller. */
+static void sdsge_kron2_correction(const f64 *SDSGE_RESTRICT T, const i64 nx,
+                                   const f64 *SDSGE_RESTRICT V, const i64 n,
+                                   const i64 c1, const i64 p, const i64 c2,
+                                   const i64 q, const f64 *SDSGE_RESTRICT Zout,
+                                   f64 *SDSGE_RESTRICT out) {
+  for (i64 e = 0; e < p * q * n; ++e) {
+    out[e] = 0.0;
+  }
+  for (i64 r = 0; r < p; ++r) {
+    for (i64 i1 = c1; i1 < nx; ++i1) {
+      const f64 t1 = T[i1 * nx + c1 + r];
+      if (t1 == 0.0)
+        continue;
+      for (i64 k = 0; k < q; ++k) {
+        f64 *dst = out + (r * q + k) * n;
+        const f64 *z = Zout + (i1 * q + k) * n;
+        for (i64 e = 0; e < n; ++e) {
+          dst[e] += t1 * z[e];
+        }
+        if (i1 < c1 + p)
+          continue;
+        for (i64 kk = 0; kk < q; ++kk) {
+          const f64 t2 = T[(c2 + kk) * nx + c2 + k];
+          if (t2 == 0.0)
+            continue;
+          const f64 f = t1 * t2;
+          const f64 *vc = V + (i1 * nx + c2 + kk) * n;
+          for (i64 e = 0; e < n; ++e) {
+            dst[e] += f * vc[e];
+          }
+        }
+      }
+    }
+  }
+}
+
+/* The walk's own buffers plus the group solve's, which runs inside it. */
+static inline arena_size sdsge_kron2_walk_arena_size(const i64 n,
+                                                     const i64 nx) {
+  return add_arena(make_sizer(2 * nx * n  /* Zout */
+                                  + 9 * n /* corr, Vg, tmp */
+                                  + 16,   /* B_g */
+                              (n + 1) + (nx + 1) /* block starts */),
+                   sdsge_qt_sylv_group_arena_size(n, 4));
+}
+
+/* Solve V + S V (T (x) T) = G in place on V, nxx by n with the Kronecker index
+ * as the row. J2 and J1 both run descending because T is lower, so a group
+ * reads only columns at or after it. */
+static i64 sdsge_kron2_walk(const f64 *SDSGE_RESTRICT S,
+                            const f64 *SDSGE_RESTRICT T, const i64 n,
+                            const i64 nx, f64 *SDSGE_RESTRICT V,
+                            f64 *SDSGE_RESTRICT arena,
+                            i64 *SDSGE_RESTRICT iarena) {
+  f64 *p = arena;
+  f64 *SDSGE_RESTRICT Zout = p;
+  p += 2 * nx * n;
+  f64 *SDSGE_RESTRICT corr = p;
+  p += 4 * n;
+  f64 *SDSGE_RESTRICT Vg = p;
+  p += 4 * n;
+  f64 *SDSGE_RESTRICT tmp = p;
+  p += n;
+  f64 *SDSGE_RESTRICT Bg = p;
+  p += 16;
+  f64 *SDSGE_RESTRICT small = p;
+  i64 *SDSGE_RESTRICT sblk = iarena;
+  i64 *SDSGE_RESTRICT tblk = sblk + n + 1;
+  i64 *SDSGE_RESTRICT gpiv = tblk + nx + 1;
+  const i64 nsb = sdsge_qt_blocks(S, n, sblk);
+  const i64 ntb = sdsge_qt_blocks(T, nx, tblk);
+
+  for (i64 b2 = ntb - 1; b2 >= 0; --b2) {
+    const i64 c2 = tblk[b2];
+    const i64 q = tblk[b2 + 1] - c2;
+
+    for (i64 e = 0; e < nx * q * n; ++e) {
+      Zout[e] = 0.0;
+    }
+    for (i64 i1 = 0; i1 < nx; ++i1) {
+      for (i64 i2 = c2 + q; i2 < nx; ++i2) {
+        const f64 *vc = V + (i1 * nx + i2) * n;
+        for (i64 k = 0; k < q; ++k) {
+          const f64 t2 = T[i2 * nx + c2 + k];
+          if (t2 == 0.0)
+            continue;
+          f64 *dst = Zout + (i1 * q + k) * n;
+          for (i64 e = 0; e < n; ++e) {
+            dst[e] += t2 * vc[e];
+          }
+        }
+      }
+    }
+
+    for (i64 b1 = ntb - 1; b1 >= 0; --b1) {
+      const i64 c1 = tblk[b1];
+      const i64 pb = tblk[b1 + 1] - c1;
+      const i64 w = pb * q;
+
+      sdsge_kron2_correction(T, nx, V, n, c1, pb, c2, q, Zout, corr);
+
+      /* rhs into Vg(n, w), row-major: the group's columns less S times the
+       * correction. */
+      for (i64 r = 0; r < pb; ++r) {
+        for (i64 k = 0; k < q; ++k) {
+          const i64 g = r * q + k;
+          sdsge_matvec(S, corr + g * n, tmp, n, n);
+          const f64 *gc = V + ((c1 + r) * nx + c2 + k) * n;
+          for (i64 i = 0; i < n; ++i)
+            Vg[i * w + g] = gc[i] - tmp[i];
+        }
+      }
+
+      /* B_g[(r',k'),(r,k)] = T[c1+r'][c1+r] T[c2+k'][c2+k]. */
+      for (i64 r2 = 0; r2 < pb; ++r2) {
+        for (i64 k2 = 0; k2 < q; ++k2) {
+          for (i64 r = 0; r < pb; ++r) {
+            for (i64 k = 0; k < q; ++k) {
+              Bg[(r2 * q + k2) * w + r * q + k] =
+                  T[(c1 + r2) * nx + c1 + r] * T[(c2 + k2) * nx + c2 + k];
+            }
+          }
+        }
+      }
+      const i64 rc =
+          sdsge_qt_sylv_group(S, n, sblk, nsb, Bg, w, Vg, small, gpiv);
+      if (rc != SDSGE_SECOND_ORDER_OK)
+        return rc;
+
+      for (i64 r = 0; r < pb; ++r) {
+        for (i64 k = 0; k < q; ++k) {
+          f64 *dst = V + ((c1 + r) * nx + c2 + k) * n;
+          for (i64 i = 0; i < n; ++i) {
+            dst[i] = Vg[i * w + r * q + k];
+          }
+        }
+      }
+    }
+  }
+  return SDSGE_SECOND_ORDER_OK;
+}
+
+/* S, T and their vectors live for the whole call. The dgees workspace is dead
+ * once both are factored, so V takes its place; stage is idle while the walk
+ * runs, so the walk's arena takes stage's. */
+static inline arena_size sdsge_kron2_arena_size(const i64 n, const i64 nx) {
+  const i64 nxx = nx * nx;
+  const i64 mx = n > nx ? n : nx;
+  const arena_size dgees = make_sizer((2 + SDSGE_SO_LWORK_PER_N) * mx, 0);
+  const arena_size after =
+      add_arena(make_sizer(nxx * n, 0) /* V */,
+                sdsge_max_arena(make_sizer(nxx * n, 0) /* stage */,
+                                sdsge_kron2_walk_arena_size(n, nx)));
+  return add_arena(make_sizer(2 * n * n + 2 * nxx, 0) /* S, U^T, T, Q^T */,
+                   sdsge_max_arena(dgees, after));
+}
+
+/* X + M X (hx (x) hx) = R, with M = A^-1 B off the factorization the caller
+ * already holds and R = A^-1 C. Writes X(n, nx*nx) row-major. `piv` must not
+ * share `iarena`'s span: the walk carves its block starts and pivots there. */
+static i64 sdsge_sylvester_kron2(const f64 *SDSGE_RESTRICT lu,
+                                 const i64 *SDSGE_RESTRICT piv,
+                                 const f64 *SDSGE_RESTRICT bmat,
+                                 const f64 *SDSGE_RESTRICT hx,
+                                 const f64 *SDSGE_RESTRICT C, const i64 n,
+                                 const i64 nx, f64 *SDSGE_RESTRICT X,
+                                 f64 *SDSGE_RESTRICT arena,
+                                 i64 *SDSGE_RESTRICT iarena) {
+  const i64 nxx = nx * nx;
+  const i64 mx = n > nx ? n : nx;
+  f64 *S = arena;
+  f64 *Ut = S + n * n;
+  f64 *T = Ut + n * n;
+  f64 *Qt = T + nxx;
+  f64 *V = Qt + nxx;
+  f64 *wr = Qt + nxx;
+  f64 *wi = wr + mx;
+  f64 *dwork = wi + mx;
+  f64 *stage = V + nxx * n;
+
+  const char jobvs = 'V', sort = 'N';
+  const int n32 = (int)n, nx32 = (int)nx;
+  int sdim = 0, info = 0;
+
+  /* M = A^-1 B, overwritten by its Schur form. dgees is column-major, so what
+   * comes back viewed row-major is the transpose: S lower quasi-triangular and
+   * the vector buffer holding U^T. Both stay inside this routine. */
+  sdsge_lu_solve(lu, piv, bmat, S, n, n);
+  const int lwork_n = (int)(SDSGE_SO_LWORK_PER_N * n);
+  sdsgeob_dgees_(&jobvs, &sort, NULL, &n32, S, &n32, &sdim, wr, wi, Ut, &n32,
+                 dwork, &lwork_n, NULL, &info, 1, 1);
+  if (info != 0)
+    return SDSGE_SECOND_ORDER_SCHUR;
+
+  memcpy(T, hx, (size_t)nxx * sizeof(f64));
+  const int lwork_x = (int)(SDSGE_SO_LWORK_PER_N * nx);
+  sdsgeob_dgees_(&jobvs, &sort, NULL, &nx32, T, &nx32, &sdim, wr, wi, Qt, &nx32,
+                 dwork, &lwork_x, NULL, &info, 1, 1);
+  if (info != 0)
+    return SDSGE_SECOND_ORDER_SCHUR;
+
+  /* R = A^-1 C, then G = U^T R (Q (x) Q), held with the Kronecker index as the
+   * row so a column is a contiguous n-vector for the walk below. */
+  sdsge_lu_solve(lu, piv, C, V, n, nxx);
+  sdsge_transpose(V, n, nxx, stage);
+  sdsge_matmul_abt(stage, Ut, V, nxx, n, n);
+  sdsge_kron2_rotate(V, Qt, nx, n, 0, 0, stage);
+  sdsge_kron2_rotate(stage, Qt, nx, n, 1, 0, V);
+
+  const i64 rc = sdsge_kron2_walk(S, T, n, nx, V, stage, iarena);
+  if (rc != SDSGE_SECOND_ORDER_OK)
+    return rc;
+
+  /* X = U V (Q (x) Q)^T, back to n by nxx. */
+  sdsge_kron2_rotate(V, Qt, nx, n, 1, 1, stage);
+  sdsge_kron2_rotate(stage, Qt, nx, n, 0, 1, V);
+  sdsge_matmul(V, Ut, stage, nxx, n, n);
+  sdsge_transpose(stage, nxx, n, X);
+  return SDSGE_SECOND_ORDER_OK;
+}
+
 arena_size sdsge_second_order_arena_size(const i64 n, const i64 nx,
                                          const i64 ne) {
   const i64 nz = 3 * n + ne;
   const i64 nxx = nx * nx, nxu = nx * ne, nuu = ne * ne;
-  const i64 big = n * nxx;
   const i64 wide =
       nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
-  return make_sizer(n * nx             /* ghx */
-                        + 2 * n * n    /* A, Bm */
-                        + n * n        /* LU copy */
-                        + nz * nx      /* zx */
-                        + 2 * nz * ne  /* zu, zlead */
-                        + n * nx       /* n-by-nx staging */
-                        + nz * wide    /* contraction stage */
-                        + 3 * n * wide /* rhs, kron staging, solution */
-                        + n * nxx      /* ghxx */
-                        + n * nuu      /* ghuu */
-                        + big * big    /* sylvester system */
-                        + 2 * big      /* its rhs and solution */
-                        + n,           /* ghs2 */
-                    big > n ? big : n);
+  const arena_size own = make_sizer(n * nx             /* ghx */
+                                        + 2 * n * n    /* A, Bm */
+                                        + n * n        /* LU copy */
+                                        + nz * nx      /* zx */
+                                        + 2 * nz * ne  /* zu, zlead */
+                                        + n * nx       /* n-by-nx staging */
+                                        + nz * wide    /* contraction stage */
+                                        + 3 * n * wide /* rhs, kron, sol */
+                                        + n * nxx      /* ghxx */
+                                        + n * nuu      /* ghuu */
+                                        + n,           /* ghs2 */
+                                    n /* A's pivots */);
+  return add_arena(own, sdsge_kron2_arena_size(n, nx));
 }
 
 i64 sdsge_second_order(
@@ -112,7 +487,6 @@ i64 sdsge_second_order(
   const i64 ny = n - nx;
   const i64 nz = 3 * n + ne;
   const i64 nxx = nx * nx, nxu = nx * ne, nuu = ne * ne;
-  const i64 big = n * nxx;
   const i64 wide =
       nxx > nxu ? (nxx > nuu ? nxx : nuu) : (nxu > nuu ? nxu : nuu);
   const i64 lag = 0, cur = n, lead = 2 * n, eps = 3 * n;
@@ -149,13 +523,8 @@ i64 sdsge_second_order(
   p += n * nxx;
   f64 *SDSGE_RESTRICT ghuu = p;
   p += n * nuu;
-  f64 *SDSGE_RESTRICT sys = p;
-  p += big * big;
-  f64 *SDSGE_RESTRICT sysrhs = p;
-  p += big;
-  f64 *SDSGE_RESTRICT syssol = p;
-  p += big;
   f64 *SDSGE_RESTRICT ghs2 = p;
+  p += n;
 
   /* ghx stacked over the canonical order: the states lead, so hx sits on top of
    * gx and the two are contiguous views of one policy. */
@@ -222,46 +591,24 @@ i64 sdsge_second_order(
     zu[(eps + i) * ne + i] = 1.0;
   }
 
-  /* --- ghxx: A X + B X (hx (x) hx) = -f_xx (zx (x) zx) ---------------------
-   * Solved flat rather than by gensylv: at these dimensions the system is a few
-   * dozen rows, and the Kronecker structure buys nothing back. */
-  sdsge_contract2(f_xx, zx, nx, zx, nx, n, nz, stage, rhs);
-  for (i64 i = 0; i < big; ++i) {
-    sysrhs[i] = -rhs[i];
-  }
-  for (i64 i = 0; i < n; ++i) {
-    for (i64 k = 0; k < nx; ++k) {
-      for (i64 l = 0; l < nx; ++l) {
-        const i64 row = (i * nx + k) * nx + l;
-        for (i64 j = 0; j < n; ++j) {
-          for (i64 k2 = 0; k2 < nx; ++k2) {
-            for (i64 l2 = 0; l2 < nx; ++l2) {
-              const i64 col = (j * nx + k2) * nx + l2;
-              f64 v = bmat[i * n + j] * hx[k2 * nx + k] * hx[l2 * nx + l];
-              if (k2 == k && l2 == l) {
-                v += amat[i * n + j];
-              }
-              sys[row * big + col] = v;
-            }
-          }
-        }
-      }
-    }
-  }
-  if (sdsge_lu_factor_inplace(sys, iarena, big) != SDSGE_LU_SUCCESS) {
-    return SDSGE_SECOND_ORDER_SINGULAR;
-  }
-  sdsge_lu_solve_vec(sys, iarena, sysrhs, syssol, big);
-  for (i64 i = 0; i < big; ++i) {
-    ghxx[i] = syssol[i];
-  }
-
-  /* A is the coefficient of every remaining block, so it factors once. */
+  /* A is the coefficient of every block, so it factors once. */
   for (i64 i = 0; i < n * n; ++i) {
     lu[i] = amat[i];
   }
   if (sdsge_lu_factor_inplace(lu, iarena, n) != SDSGE_LU_SUCCESS) {
     return SDSGE_SECOND_ORDER_SINGULAR;
+  }
+
+  /* --- ghxx: A X + B X (hx (x) hx) = -f_xx (zx (x) zx) ---------------------
+   */
+  sdsge_contract2(f_xx, zx, nx, zx, nx, n, nz, stage, rhs);
+  for (i64 i = 0; i < n * nxx; ++i) {
+    rhs[i] = -rhs[i];
+  }
+  const i64 rc = sdsge_sylvester_kron2(lu, iarena, bmat, hx, rhs, n, nx, ghxx,
+                                       p, iarena + n);
+  if (rc != SDSGE_SECOND_ORDER_OK) {
+    return rc;
   }
 
   /* --- ghxu: A X = -f_xx (zx (x) zu) - B ghxx (hx (x) bu) ----------------- */
