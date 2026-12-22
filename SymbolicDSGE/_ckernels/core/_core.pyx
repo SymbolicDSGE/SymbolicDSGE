@@ -141,6 +141,7 @@ cdef extern from "steady_state.h" nogil:
 cdef extern from "second_order.h" nogil:
     int SDSGE_SECOND_ORDER_SINGULAR
     int SDSGE_SECOND_ORDER_RISK
+    int SDSGE_SECOND_ORDER_SCHUR
     arena_size sdsge_second_order_arena_size(int64_t n, int64_t nx, int64_t ne)
     int64_t sdsge_second_order(
         const double *a, const double *b, const double *f_xx,
@@ -907,6 +908,8 @@ def second_order(a, b, f_xx, gx, hx, bu, Q, int64_t n_state):
         raise ValueError("second_order: singular second-order system.")
     if err == SDSGE_SECOND_ORDER_RISK:
         raise ValueError("second_order: singular risk-correction system.")
+    if err == SDSGE_SECOND_ORDER_SCHUR:
+        raise ValueError("second_order: Schur decomposition failed.")
     return gxx, hxx, gxu, hxu, guu, huu, gss, hss
 
 
