@@ -34,6 +34,14 @@
 #ifndef SDSGE_BLAS_TRSM_LEFT_WORK
 #define SDSGE_BLAS_TRSM_LEFT_WORK SDSGE_TUNE(4096, 32768)
 #endif
+/* ARM is measured up to order 320 and 40 columns on N1 BLAS agains N1 native.
+ * x86_64 is unmeasured but doesn't take INT64_MAX because it is likely to
+ * crossover much earlier than ARM suggests. At baseline x86_64 has no AVX and
+ * no FMA, BLAS gets both from DYNAMIC_ARCH. Native x86_64 is handicapped before
+ * the function is called. */
+#ifndef SDSGE_BLAS_TRSM_LEFT_UPPER_WORK
+#define SDSGE_BLAS_TRSM_LEFT_UPPER_WORK SDSGE_TUNE(4096, INT64_MAX)
+#endif
 #ifndef SDSGE_BLAS_TRMM_LEFT_ORDER
 #define SDSGE_BLAS_TRMM_LEFT_ORDER SDSGE_TUNE(INT64_MAX, 32)
 #endif

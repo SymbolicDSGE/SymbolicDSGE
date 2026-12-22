@@ -81,7 +81,8 @@ typedef struct {
   i64 n;
   lapack_int n32;
   f64 *A, *B, *C, *S, *L, *x, *y; /* S = A A^T + n I is SPD, L its factor */
-  f64 *w, *v, *u;                 /* n*n scratch, n and n*n outputs */
+  f64 *U;         /* L^T, the upper triangle of the same factor */
+  f64 *w, *v, *u; /* n*n scratch, n and n*n outputs */
   i64 *piv64;
   lapack_int *piv32;
 } bench;
@@ -109,6 +110,7 @@ static void bench_init(bench *b, i64 n) {
   b->C = malloc(nn);
   b->S = malloc(nn);
   b->L = malloc(nn);
+  b->U = malloc(nn);
   b->w = malloc(nn);
   b->u = malloc(nn);
   b->x = malloc(nv);
@@ -140,6 +142,9 @@ static void bench_init(bench *b, i64 n) {
   for (i64 i = 0; i < n; ++i)
     for (i64 j = i + 1; j < n; ++j)
       b->L[i * n + j] = 0.0;
+  for (i64 i = 0; i < n; ++i)
+    for (i64 j = 0; j < n; ++j)
+      b->U[i * n + j] = j < i ? 0.0 : b->L[j * n + i];
 }
 
 static void bench_free(bench *b) {
@@ -148,6 +153,7 @@ static void bench_free(bench *b) {
   free(b->C);
   free(b->S);
   free(b->L);
+  free(b->U);
   free(b->w);
   free(b->u);
   free(b->x);
@@ -240,6 +246,12 @@ static f64 k_trsm_left_lower(bench *b, f64 *t) {
   return checksum(b->w, n * n);
 }
 
+static f64 k_trsm_left_upper(bench *b, f64 *t) {
+  const i64 n = b->n;
+  TIME_IT(t, sdsge_trsm_left_upper(b->U, b->C, b->w, n, n));
+  return checksum(b->w, n * n);
+}
+
 static f64 k_trmm_lower(bench *b, f64 *t) {
   const i64 n = b->n;
   const size_t nn = (size_t)(n * n) * sizeof(f64);
@@ -323,6 +335,21 @@ static f64 k_dot(bench *b, f64 *t) {
   TIME_IT(t, sink = sdsge_dot(b->x, b->y, b->n));
 #endif
   return sink;
+}
+
+/* The upper mirror of forward_subst, against dtrsv on the same triangle. No
+ * dispatch of its own yet, so the blas column calls BLAS directly. */
+static f64 k_backward_subst(bench *b, f64 *t) {
+  const i64 n = b->n;
+  const size_t nv = (size_t)n * sizeof(f64);
+#ifdef SDSGE_BENCH_BLAS
+  TIME_IT(t, memcpy(b->v, b->y, nv);
+          sdsgeob_cblas_dtrsv(CblasRowMajor, CblasUpper, CblasNoTrans,
+                              CblasNonUnit, b->n32, b->U, b->n32, b->v, 1));
+#else
+  TIME_IT(t, memcpy(b->v, b->y, nv); sdsge_backward_subst(b->U, b->v, b->v, n));
+#endif
+  return checksum(b->v, n);
 }
 
 static f64 k_forward_subst(bench *b, f64 *t) {
@@ -457,6 +484,8 @@ static const kernel KERNELS[] = {
      k_trsm_right_lower},
     {"trsm_left_lower", 3, THRESH(SDSGE_BLAS_TRSM_LEFT_WORK),
      k_trsm_left_lower},
+    {"trsm_left_upper", 3, THRESH(SDSGE_BLAS_TRSM_LEFT_UPPER_WORK),
+     k_trsm_left_upper},
     {"trmm_lower", 3, THRESH(SDSGE_BLAS_TRMM_LEFT_ORDER), k_trmm_lower},
     {"trmv_dtrmv", 2, NO_THRESH, k_trmv_dtrmv},
     {"trmv_dtrmm", 2, NO_THRESH, k_trmv_dtrmm},
@@ -469,6 +498,7 @@ static const kernel KERNELS[] = {
     {"chol", 1, THRESH(SDSGE_LAPACK_CHOL_ORDER), k_chol},
     {"dot", 1, NO_THRESH, k_dot},
     {"forward_subst", 2, NO_THRESH, k_forward_subst},
+    {"backward_subst", 2, NO_THRESH, k_backward_subst},
     {"chol_solve", 1, NO_THRESH, k_chol_solve},
     {"lu_factor", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_factor},
     {"lu_solve_vec", 1, THRESH(SDSGE_LAPACK_LU_ORDER), k_lu_solve_vec},
@@ -486,6 +516,7 @@ typedef struct {
   f64 *M, *LU; /* rows-by-rows, pristine and working */
   i64 *piv;
   f64 *G; /* gram: C is X(rows, cols), G is cols-by-cols */
+  f64 *U; /* rows-by-rows, upper triangular and diagonally dominant */
 } panel;
 
 static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
@@ -509,6 +540,12 @@ static void panel_init(panel *q, i64 rows, i64 inner, i64 cols) {
   for (i64 i = 0; i < rows * rows; ++i)
     q->M[i] = uniform();
   q->G = malloc((size_t)(cols * cols) * sizeof(f64));
+  q->U = malloc((size_t)(rows * rows) * sizeof(f64));
+  for (i64 i = 0; i < rows; ++i) {
+    for (i64 j = 0; j < rows; ++j)
+      q->U[i * rows + j] = j < i ? 0.0 : uniform();
+    q->U[i * rows + i] += (f64)rows;
+  }
 }
 
 static void panel_free(panel *q) {
@@ -520,6 +557,7 @@ static void panel_free(panel *q) {
   free(q->LU);
   free(q->piv);
   free(q->G);
+  free(q->U);
 }
 
 static f64 p_matmul_abt(panel *q, f64 *t) {
@@ -585,6 +623,20 @@ static f64 p_gram(panel *q, f64 *t) {
   return checksum(q->G, q->cols * q->cols);
 }
 
+/* U(rows, rows) against C(rows, cols): rows is the equation count and cols the
+ * right-hand sides a Sylvester recursion carries, which is one or two per
+ * diagonal block rather than the wide shape the other panels read. inner
+ * repeats the solve against one fixture. */
+static void trsm_left_upper_inner(panel *q) {
+  for (i64 s = 0; s < q->inner; ++s)
+    sdsge_trsm_left_upper(q->U, q->C, q->w, q->rows, q->cols);
+}
+
+static f64 p_trsm_left_upper(panel *q, f64 *t) {
+  TIME_IT(t, trsm_left_upper_inner(q));
+  return checksum(q->w, q->rows * q->cols);
+}
+
 typedef struct {
   const char *name;
   const char *threshold;
@@ -598,6 +650,8 @@ static const panel_kernel PANEL_KERNELS[] = {
     {"lu_solve_mat", THRESH(SDSGE_LAPACK_LU_ORDER), p_lu_solve_mat},
     {"trmm_lower", THRESH(SDSGE_BLAS_TRMM_LEFT_ORDER), p_trmm_lower},
     {"gram", THRESH(SDSGE_BLAS_GRAM_WORK), p_gram},
+    {"trsm_left_upper", THRESH(SDSGE_BLAS_TRSM_LEFT_UPPER_WORK),
+     p_trsm_left_upper},
 };
 
 #define N_PANEL_KERNELS (sizeof(PANEL_KERNELS) / sizeof(PANEL_KERNELS[0]))

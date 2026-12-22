@@ -460,6 +460,26 @@ void sdsge_backward_subst_chol_t(const f64 *SDSGE_RESTRICT L, const f64 *b,
   }
 }
 
+/* n == 1 specialization with partial sums over j. */
+void sdsge_backward_subst(const f64 *SDSGE_RESTRICT U, const f64 *b, f64 *out,
+                          i64 n) {
+  for (i64 i = n - 1; i >= 0; --i) {
+    const f64 *Ui = U + i * n;
+    f64 s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    i64 j = i + 1;
+    for (; j + 4 <= n; j += 4) {
+      s0 += Ui[j] * out[j];
+      s1 += Ui[j + 1] * out[j + 1];
+      s2 += Ui[j + 2] * out[j + 2];
+      s3 += Ui[j + 3] * out[j + 3];
+    }
+    f64 s = (s0 + s1) + (s2 + s3);
+    for (; j < n; ++j)
+      s += Ui[j] * out[j];
+    out[i] = (b[i] - s) / Ui[i];
+  }
+}
+
 void sdsge_trsm_right_lower_t(const f64 *SDSGE_RESTRICT L, const f64 *B,
                               f64 *out, i64 n, i64 m) {
   if (n * m * m >= SDSGE_BLAS_TRSM_RIGHT_WORK) {
@@ -516,6 +536,119 @@ void sdsge_trsm_left_lower(const f64 *SDSGE_RESTRICT L, const f64 *B, f64 *out,
       Xi[c] /= d;
   }
 }
+
+/* The upper mirror of trsm_left_lower, for triangles that come out of a Schur
+ * form rather than a Cholesky. W columns of a row at a time with the
+ * accumulator in registers, so X[i] is loaded and stored once per row.
+ * Cascading lets n under 8 get multiple lanes. */
+#define SDSGE_TRSM_UPPER_BLOCK(W)                                              \
+  for (; c + (W) <= n; c += (W)) {                                             \
+    f64 acc[W];                                                                \
+    for (i64 k = 0; k < (W); ++k)                                              \
+      acc[k] = Bi[c + k];                                                      \
+    for (i64 j = i + 1; j < m; ++j) {                                          \
+      const f64 u = Ui[j];                                                     \
+      const f64 *Xj = out + j * n + c;                                         \
+      for (i64 k = 0; k < (W); ++k)                                            \
+        acc[k] -= u * Xj[k];                                                   \
+    }                                                                          \
+    for (i64 k = 0; k < (W); ++k)                                              \
+      Xi[c + k] = acc[k] / d;                                                  \
+  }
+
+/* Four j at a time on top of that, which amortizes the row's scalar load, the
+ * pointer arithmetic, and the chain into acc[k] across them. */
+#define SDSGE_TRSM_UPPER_BLOCK4(W)                                             \
+  for (; c + (W) <= n; c += (W)) {                                             \
+    f64 acc[W];                                                                \
+    for (i64 k = 0; k < (W); ++k)                                              \
+      acc[k] = Bi[c + k];                                                      \
+    i64 j = i + 1;                                                             \
+    for (; j + 4 <= m; j += 4) {                                               \
+      const f64 u0 = Ui[j], u1 = Ui[j + 1], u2 = Ui[j + 2], u3 = Ui[j + 3];    \
+      const f64 *X0 = out + j * n + c;                                         \
+      const f64 *X1 = X0 + n, *X2 = X1 + n, *X3 = X2 + n;                      \
+      for (i64 k = 0; k < (W); ++k)                                            \
+        acc[k] -= (u0 * X0[k] + u1 * X1[k]) + (u2 * X2[k] + u3 * X3[k]);       \
+    }                                                                          \
+    for (; j < m; ++j) {                                                       \
+      const f64 u = Ui[j];                                                     \
+      const f64 *Xj = out + j * n + c;                                         \
+      for (i64 k = 0; k < (W); ++k)                                            \
+        acc[k] -= u * Xj[k];                                                   \
+    }                                                                          \
+    for (i64 k = 0; k < (W); ++k)                                              \
+      Xi[c + k] = acc[k] / d;                                                  \
+  }
+
+/* Order from which the four-wide j step earns its remainder loop. Row i carries
+ * m-1-i pairs and the remainder takes up to three of them, so the remainder's
+ * share of the m(m-1)/2 total is 6/(m-1). */
+#define SDSGE_TRSM_UPPER_UNROLL_ORDER 16
+
+void sdsge_trsm_left_upper(const f64 *SDSGE_RESTRICT U, const f64 *B, f64 *out,
+                           i64 m, i64 n) {
+  if (n == 1) {
+    sdsge_backward_subst(U, B, out, m);
+    return;
+  }
+  if (m * m * n >= SDSGE_BLAS_TRSM_LEFT_UPPER_WORK) {
+    if (out != B)
+      memcpy(out, B, (size_t)(m * n) * sizeof(f64));
+    sdsgeob_cblas_dtrsm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans,
+                        CblasNonUnit, (blasint)m, (blasint)n, 1.0, U,
+                        (blasint)m, out, (blasint)n);
+    return;
+  }
+  if (m >= SDSGE_TRSM_UPPER_UNROLL_ORDER) {
+    for (i64 i = m - 1; i >= 0; --i) {
+      f64 *Xi = out + i * n;
+      const f64 *Bi = B + i * n;
+      const f64 *Ui = U + i * m;
+      const f64 d = Ui[i];
+      i64 c = 0;
+      SDSGE_TRSM_UPPER_BLOCK4(8)
+      SDSGE_TRSM_UPPER_BLOCK4(4)
+      SDSGE_TRSM_UPPER_BLOCK4(2)
+      /* n==1 -> sdsge_backward_subst reduction */
+      for (; c < n; ++c) {
+        f64 s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+        i64 j = i + 1;
+        for (; j + 4 <= m; j += 4) {
+          s0 += Ui[j] * out[j * n + c];
+          s1 += Ui[j + 1] * out[(j + 1) * n + c];
+          s2 += Ui[j + 2] * out[(j + 2) * n + c];
+          s3 += Ui[j + 3] * out[(j + 3) * n + c];
+        }
+        f64 s = (s0 + s1) + (s2 + s3);
+        for (; j < m; ++j)
+          s += Ui[j] * out[j * n + c];
+        Xi[c] = (Bi[c] - s) / d;
+      }
+    }
+    return;
+  }
+  for (i64 i = m - 1; i >= 0; --i) {
+    f64 *Xi = out + i * n;
+    const f64 *Bi = B + i * n;
+    const f64 *Ui = U + i * m;
+    const f64 d = Ui[i];
+    i64 c = 0;
+    SDSGE_TRSM_UPPER_BLOCK(8)
+    SDSGE_TRSM_UPPER_BLOCK(4)
+    SDSGE_TRSM_UPPER_BLOCK(2)
+    for (; c < n; ++c) {
+      f64 s = Bi[c];
+      for (i64 j = i + 1; j < m; ++j)
+        s -= Ui[j] * out[j * n + c];
+      Xi[c] = s / d;
+    }
+  }
+}
+
+#undef SDSGE_TRSM_UPPER_UNROLL_ORDER
+#undef SDSGE_TRSM_UPPER_BLOCK4
+#undef SDSGE_TRSM_UPPER_BLOCK
 
 void sdsge_syrk_downdate(const f64 *SDSGE_RESTRICT P,
                          const f64 *SDSGE_RESTRICT W, f64 *SDSGE_RESTRICT out,
