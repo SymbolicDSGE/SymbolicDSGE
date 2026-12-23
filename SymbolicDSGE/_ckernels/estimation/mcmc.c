@@ -168,8 +168,9 @@ sdsge_mcmc_solve_pcov(sdsge_objective_fn logpost, void *obj_ctx,
                       f64 *C, // aliases hessian_work by design, no *restrict
                       f64 *hessian_work, sdsge_mcmc_result *out) {
   i64 status = sdsge_estimation_cov_factor(
-      logpost, obj_ctx, current, d, opt->hessian_fd_step_scale,
-      opt->hessian_fd_absolute_floor, L, hessian_work);
+      logpost, obj_ctx, current, NULL, NULL, NULL, d,
+      opt->hessian_fd_step_scale, opt->hessian_fd_absolute_floor, L,
+      hessian_work);
   if (status != SDSGE_ESTIMATION_OK) {
     out->status = status;
     return;

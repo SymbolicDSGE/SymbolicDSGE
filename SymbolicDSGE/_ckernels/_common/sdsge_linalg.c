@@ -402,8 +402,8 @@ int sdsge_chol(const f64 *SDSGE_RESTRICT S, f64 jitter, f64 *SDSGE_RESTRICT L,
   return SDSGE_OK;
 }
 
-int sdsge_chol_upper(const f64 *SDSGE_RESTRICT S, f64 jitter,
-                     f64 *SDSGE_RESTRICT U, i64 n) {
+int sdsge_chol_ul(const f64 *SDSGE_RESTRICT S, f64 jitter,
+                  f64 *SDSGE_RESTRICT U, i64 n) {
   sdsge_zero_mat(U, n, n);
   f64 scale = 0.0;
   for (i64 i = 0; i < n; ++i) {

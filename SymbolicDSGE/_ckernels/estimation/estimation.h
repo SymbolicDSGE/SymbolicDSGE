@@ -171,20 +171,24 @@ f64 sdsge_logprior_at(const sdsge_obj_common *SDSGE_RESTRICT base,
 
 /* Covariance of the estimate at `theta`, in factored form: `factor` is lower
  * triangular and satisfies factor * factor^T = H^-1, where H = -d^2
- * logpost(theta). `fd_step_scale` and `fd_absolute_floor` define h_i =
- * max(abs(theta_i), fd_absolute_floor) * DBL_EPSILON^(1/6) * fd_step_scale. The
- * caller owns the d*d row-major `factor` output and supplies `work`, at least
- * 4*d + 2*d*d f64 of scratch. */
+ * logpost(theta). `fd_step_scale` scales eps^(1/6) for central steps and
+ * eps^(1/3) for sided ones. `fd_absolute_floor` bounds both steps. The
+ * caller supplies at least 4*d + 2*d*d f64s for `work`.
+ *
+ * lo, hi, and nbd are as in sdsge_estimation_options. */
 i64 sdsge_estimation_cov_factor(sdsge_objective_fn logpost, void *obj_ctx,
-                                const f64 *SDSGE_RESTRICT theta, i64 d,
+                                const f64 *SDSGE_RESTRICT theta,
+                                const f64 *SDSGE_RESTRICT lo,
+                                const f64 *SDSGE_RESTRICT hi,
+                                const i64 *SDSGE_RESTRICT nbd, i64 d,
                                 f64 fd_step_scale, f64 fd_absolute_floor,
                                 f64 *SDSGE_RESTRICT factor,
                                 f64 *SDSGE_RESTRICT work);
 
-/* `vcov` (n_theta*n_theta, row-major) is caller-owned and may be NULL, which is
- * equivalent to opt->compute_cov == 0. It's the covariance in parameter space.
- * `params` holds the parameter-space optimum, passing NULL skips the fill.
- * `cov_status` is the code returned from a failed hessian build. */
+/* `vcov` (n_theta*n_theta, row-major) is caller-owned and may be NULL, which
+ * is equivalent to opt->compute_cov == 0. It's the covariance in parameter
+ * space. `params` holds the parameter-space optimum, passing NULL skips the
+ * fill. `cov_status` is the code returned from a failed hessian build. */
 typedef struct {
   sdsge_optim_result base;
   f64 *params;
@@ -196,7 +200,8 @@ typedef struct {
  * `ctx` must point to the filter-mode context selected by opt->filter_mode;
  * theta has length n_theta. `has_priors` selects the posterior objective.
  * The caller owns theta, options, and all bound buffers for the call.
- * sdsge_run_estimation_work_size produces the sizers for base.{work, iwork}. */
+ * sdsge_run_estimation_work_size produces the sizers for base.{work, iwork}.
+ */
 arena_size sdsge_run_estimation_work_size(sdsge_estimation_method method, i64 m,
                                           int compute_cov, i64 n_theta, i64 L,
                                           i64 K);
@@ -216,9 +221,9 @@ f64 sdsge_obj_unscented(sdsge_unscented_ctx *ctx,
 /* The objectives above as `sdsge_objective_fn`: one closure ABI the optimizer
  * and MCMC drivers can hold, with the mode's ctx recovered from `void *`.
  *
- * `sdsge_min_*` negate, because the drivers minimize; the -inf a rejected draw
- * returns becomes +inf, which their line search reads as no decrease. `_ll` is
- * the likelihood alone and `_lp` folds the log-prior in.
+ * `sdsge_min_*` negate, because the drivers minimize; the -inf a rejected
+ * draw returns becomes +inf, which their line search reads as no decrease.
+ * `_ll` is the likelihood alone and `_lp` folds the log-prior in.
  *
  * `sdsge_post_*` are +logpost and do not negate: MCMC samples a posterior, so
  * priors are always on and the -inf flows through to auto-reject the draw. */
@@ -232,9 +237,10 @@ f64 sdsge_post_linear(const f64 *SDSGE_RESTRICT x, void *ctx);
 f64 sdsge_post_extended(const f64 *SDSGE_RESTRICT x, void *ctx);
 f64 sdsge_post_unscented(const f64 *SDSGE_RESTRICT x, void *ctx);
 
-/* Objective for one (sign, priors, mode) triple. `negate` selects the drivers'
- * minimized form over the +value one; `filter_mode` is an `sdsge_filter_mode`.
- * The +value likelihood row is file-static, so this is the only way to it. */
+/* Objective for one (sign, priors, mode) triple. `negate` selects the
+ * drivers' minimized form over the +value one; `filter_mode` is an
+ * `sdsge_filter_mode`. The +value likelihood row is file-static, so this is
+ * the only way to it. */
 sdsge_objective_fn sdsge_select_objective(int negate, int has_priors,
                                           int filter_mode);
 
