@@ -22,7 +22,7 @@
 #include <string.h>
 
 /* Direct includes for the primitives used here (native-include hygiene). */
-#include "../_common/sdsge_linalg.h" /* sdsge_chol_upper, sdsge_matmul_abt */
+#include "../_common/sdsge_linalg.h" /* sdsge_chol_ul, sdsge_matmul_abt */
 #include "prior_program.h"           /* sdsge_transform_inverse_and_logjac,
                               sdsge_transform_jac_sgn,
                               sdsge_corr_entries_from_unconstrained */
@@ -480,27 +480,63 @@ sdsge_objective_fn sdsge_select_objective(int negate, int has_priors,
                 : pos_table[has_priors][filter_mode];
 }
 
-/* Covariance of an estimate at `theta`, in factored form. Separate from every
- * driver that wants it: the optimizer takes it as the asymptotic covariance
- * of the point it just found, and the sampler takes it as the proposal it
- * starts from, at a mode either found here or supplied. The objective returns
- * +logpost, so every finite-difference expression below is written directly
- * for H = -d^2 logpost.
+static inline i64 sdsge_cov_axis_step(f64 theta, f64 mag, f64 central_rel,
+                                      f64 sided_rel, int has_lo, f64 lo,
+                                      int has_hi, f64 hi, f64 *h, f64 *s) {
+  const f64 hc = mag * central_rel;
+  if (!isfinite(hc) || hc == 0.0) {
+    return SDSGE_ESTIMATION_EHESSIAN;
+  }
+  const int lo_ok = !has_lo || theta - hc >= lo;
+  const int hi_ok = !has_hi || theta + hc <= hi;
+  if (lo_ok && hi_ok) {
+    *s = 0.0;
+    *h = hc;
+    return SDSGE_ESTIMATION_OK;
+  }
+  if (hi_ok) {
+    *s = 1.0;
+  } else if (lo_ok) {
+    *s = -1.0;
+  } else {
+    *s = (hi - theta >= theta - lo) ? 1.0 : -1.0;
+  }
+  *h = mag * sided_rel;
+  const f64 reach = theta + 2.0 * *s * *h;
+  if ((*s > 0.0 && has_hi && reach > hi) ||
+      (*s < 0.0 && has_lo && reach < lo)) {
+    return SDSGE_ESTIMATION_EHESSIAN;
+  }
+  return SDSGE_ESTIMATION_OK;
+}
+
+/* Covariance of an estimate at `theta`, in factored form. The optimizer takes
+ * it as the asymptotic covariance of the point it just found, and the sampler
+ * takes it as the proposal it starts from. The objective returns +logpost, so
+ * every finite-difference expression below is written directly for H = -d^2
+ * logpost.
  *
- * The off-diagonal stencil matches Dynare's hessian.m: it reuses the two
- * coordinate-direction evaluations and needs only the (++), (--) pair for
- * each i < j. After H = U U^T, solving U^T X = I gives a lower-triangular X
- * with X X^T = H^-1. */
+ * Probes stay inside the estimator's box by using sided first-order steps
+ * towards the inner region when a central step won't fit. A mixed partial
+ * involving a one-sided coordinate takes the single corner in the stepped
+ * directions, a central coordinate stepping up.
+ *
+ * After H = U U^T, solving U^T X = I gives a lower-triangular X with
+ * X X^T = H^-1. */
 i64 sdsge_estimation_cov_factor(sdsge_objective_fn logpost, void *obj_ctx,
-                                const f64 *SDSGE_RESTRICT theta, i64 d,
+                                const f64 *SDSGE_RESTRICT theta,
+                                const f64 *SDSGE_RESTRICT lo,
+                                const f64 *SDSGE_RESTRICT hi,
+                                const i64 *SDSGE_RESTRICT nbd, const i64 d,
                                 f64 fd_step_scale, f64 fd_absolute_floor,
                                 f64 *SDSGE_RESTRICT factor,
                                 f64 *SDSGE_RESTRICT work) {
   if (d <= 0 || fd_step_scale <= 0.0 || fd_absolute_floor <= 0.0) {
     return SDSGE_ESTIMATION_EHESSIAN;
   }
-  const f64 fd_relative_step = sqrt(cbrt(DBL_EPSILON)) * fd_step_scale;
-  if (!isfinite(fd_relative_step) || fd_relative_step <= 0.0) {
+  const f64 central_rel = sqrt(cbrt(DBL_EPSILON)) * fd_step_scale;
+  const f64 sided_rel = cbrt(DBL_EPSILON) * fd_step_scale;
+  if (!isfinite(central_rel) || central_rel <= 0.0) {
     return SDSGE_ESTIMATION_EHESSIAN;
   }
 
@@ -509,10 +545,13 @@ i64 sdsge_estimation_cov_factor(sdsge_objective_fn logpost, void *obj_ctx,
 
   f64 *x = work;
   f64 *h = x + nv;
-  f64 *plus = h + nv;
-  f64 *minus = plus + nv;
-  f64 *H = minus + nv;
+  f64 *f1 = h + nv;  /* f(theta + s h e_i), s = +1 for a central coordinate */
+  f64 *f2 = f1 + nv; /* f(theta - h e_i); sided: f(theta + 2 s h e_i) */
+  f64 *H = f2 + nv;
   f64 *U = H + nm;
+  /* U is unused until the Cholesky, so the step directions live there while
+   * H is built: 0 for central, else the sign of the one-sided step. */
+  f64 *s = U;
 
   memcpy(x, theta, nv * sizeof(f64));
   const f64 lp0 = logpost(theta, obj_ctx);
@@ -521,45 +560,63 @@ i64 sdsge_estimation_cov_factor(sdsge_objective_fn logpost, void *obj_ctx,
   }
 
   for (i64 i = 0; i < d; ++i) {
-    h[i] = fmax(fabs(theta[i]), fd_absolute_floor) * fd_relative_step;
-    if (!isfinite(h[i]) || h[i] == 0.0) {
+    const int has_lo = nbd != NULL && nbd[i] != 0 && nbd[i] <= 2;
+    const int has_hi = nbd != NULL && nbd[i] >= 2;
+    if (sdsge_cov_axis_step(theta[i], fmax(fabs(theta[i]), fd_absolute_floor),
+                            central_rel, sided_rel, has_lo,
+                            has_lo ? lo[i] : 0.0, has_hi, has_hi ? hi[i] : 0.0,
+                            &h[i], &s[i]) != SDSGE_ESTIMATION_OK) {
       return SDSGE_ESTIMATION_EHESSIAN;
     }
-
-    x[i] = theta[i] + h[i];
-    plus[i] = logpost(x, obj_ctx);
-    x[i] = theta[i] - h[i];
-    minus[i] = logpost(x, obj_ctx);
+    x[i] = theta[i] + (s[i] == 0.0 ? h[i] : s[i] * h[i]);
+    f1[i] = logpost(x, obj_ctx);
+    x[i] = theta[i] + (s[i] == 0.0 ? -h[i] : 2.0 * s[i] * h[i]);
+    f2[i] = logpost(x, obj_ctx);
     x[i] = theta[i];
-    if (!isfinite(plus[i]) || !isfinite(minus[i])) {
+    if (!isfinite(f1[i]) || !isfinite(f2[i])) {
       return SDSGE_ESTIMATION_EHESSIAN;
     }
   }
 
   for (i64 i = 0; i < d; ++i) {
-    H[i * d + i] = (2.0 * lp0 - plus[i] - minus[i]) / (h[i] * h[i]);
+    const f64 hii = h[i] * h[i];
+    H[i * d + i] = (s[i] == 0.0) ? (2.0 * lp0 - f1[i] - f2[i]) / hii
+                                 : (2.0 * f1[i] - lp0 - f2[i]) / hii;
     for (i64 j = i + 1; j < d; ++j) {
-      x[i] = theta[i] + h[i];
-      x[j] = theta[j] + h[j];
-      const f64 lp_pp = logpost(x, obj_ctx);
-      x[i] = theta[i] - h[i];
-      x[j] = theta[j] - h[j];
-      const f64 lp_mm = logpost(x, obj_ctx);
-      x[i] = theta[i];
-      x[j] = theta[j];
-      if (!isfinite(lp_pp) || !isfinite(lp_mm)) {
-        return SDSGE_ESTIMATION_EHESSIAN;
+      f64 hij;
+      if (s[i] == 0.0 && s[j] == 0.0) {
+        x[i] = theta[i] + h[i];
+        x[j] = theta[j] + h[j];
+        const f64 lp_pp = logpost(x, obj_ctx);
+        x[i] = theta[i] - h[i];
+        x[j] = theta[j] - h[j];
+        const f64 lp_mm = logpost(x, obj_ctx);
+        x[i] = theta[i];
+        x[j] = theta[j];
+        if (!isfinite(lp_pp) || !isfinite(lp_mm)) {
+          return SDSGE_ESTIMATION_EHESSIAN;
+        }
+        hij = (-lp_pp - lp_mm + f1[i] + f2[i] + f1[j] + f2[j] - 2.0 * lp0) /
+              (2.0 * h[i] * h[j]);
+      } else {
+        const f64 si = (s[i] == 0.0) ? 1.0 : s[i];
+        const f64 sj = (s[j] == 0.0) ? 1.0 : s[j];
+        x[i] = theta[i] + si * h[i];
+        x[j] = theta[j] + sj * h[j];
+        const f64 lp_c = logpost(x, obj_ctx);
+        x[i] = theta[i];
+        x[j] = theta[j];
+        if (!isfinite(lp_c)) {
+          return SDSGE_ESTIMATION_EHESSIAN;
+        }
+        hij = -(lp_c - f1[i] - f1[j] + lp0) / (si * sj * h[i] * h[j]);
       }
-
-      const f64 hij = (-lp_pp - lp_mm + plus[i] + minus[i] + plus[j] +
-                       minus[j] - 2.0 * lp0) /
-                      (2.0 * h[i] * h[j]);
       H[i * d + j] = hij;
       H[j * d + i] = hij;
     }
   }
 
-  if (sdsge_chol_upper(H, 0.0, U, d) != SDSGE_OK) {
+  if (sdsge_chol_ul(H, 0.0, U, d) != SDSGE_OK) {
     return SDSGE_ESTIMATION_ENOTSPD;
   }
 
@@ -685,8 +742,9 @@ static void sdsge_fill_cov(void *ctx, i64 d, const f64 *SDSGE_RESTRICT theta,
   f64 *scratch = factor + nm;
 
   const i64 status = sdsge_estimation_cov_factor(
-      pos_table[opt->has_priors][opt->filter_mode], ctx, theta, d,
-      opt->cov_fd_step_scale, opt->cov_fd_absolute_floor, factor, scratch);
+      pos_table[opt->has_priors][opt->filter_mode], ctx, theta, opt->lo,
+      opt->hi, opt->nbd, d, opt->cov_fd_step_scale, opt->cov_fd_absolute_floor,
+      factor, scratch);
   if (status != SDSGE_ESTIMATION_OK) {
     out->cov_status = status;
     return;

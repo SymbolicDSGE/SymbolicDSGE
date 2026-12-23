@@ -904,7 +904,7 @@ class MCEstimationResult:
             - ``mean``: Mean of the estimated parameter across retained replications.
             - ``std``: Standard deviation of the estimated parameter across retained replications.
             - ``mcse``: Monte Carlo standard error of the mean estimate.
-            - ``se``: Mean of the standard errors across retained replications.
+            - ``se``: Mean of the standard errors across retained replications, skipping those whose covariance failed.
         """
         if self.n_retained < 2:
             std = np.full(len(self.param_names), np.nan)

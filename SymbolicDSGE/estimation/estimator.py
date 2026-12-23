@@ -427,7 +427,7 @@ class Estimator:
         optimizer : Optimizer
             Optimizer to use for the estimation. Defaults to L-BFGS-B with standard settings.
         cov : bool
-            Whether to compute the covariance matrix of the estimated parameters. If True, the covariance matrix will be computed using the inverse Hessian at the optimum.
+            Whether to compute the covariance matrix of the estimated parameters. If True, the covariance matrix will be computed using the inverse Hessian at the optimum. Its finite differences respect ``bounds``, stepping one-sided near a bound.
         cov_fd_step_scale : float
             Scale factor for the finite difference step size used in covariance matrix estimation. A larger value may improve numerical stability but may also introduce bias.
         cov_fd_absolute_floor : float
@@ -480,7 +480,7 @@ class Estimator:
         optimizer : Optimizer
             Optimizer to use for the estimation. Defaults to L-BFGS-B with standard settings.
         cov : bool
-            Whether to compute the covariance matrix of the estimated parameters. If True, the covariance matrix will be computed using the inverse Hessian at the optimum.
+            Whether to compute the covariance matrix of the estimated parameters. If True, the covariance matrix will be computed using the inverse Hessian at the optimum. Its finite differences respect ``bounds``, stepping one-sided near a bound.
         cov_fd_step_scale : float
             Scale factor for the finite difference step size used in covariance matrix estimation. A larger value may improve numerical stability but may also introduce bias.
         cov_fd_absolute_floor : float
