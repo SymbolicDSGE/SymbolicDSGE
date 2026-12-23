@@ -22,7 +22,7 @@
 #include <string.h>
 
 /* Direct includes for the primitives used here (native-include hygiene). */
-#include "../_common/sdsge_linalg.h" /* sdsge_chol_upper, sdsge_matmul_abt */
+#include "../_common/sdsge_linalg.h" /* sdsge_chol_ul, sdsge_matmul_abt */
 #include "prior_program.h"           /* sdsge_transform_inverse_and_logjac,
                               sdsge_transform_jac_sgn,
                               sdsge_corr_entries_from_unconstrained */
