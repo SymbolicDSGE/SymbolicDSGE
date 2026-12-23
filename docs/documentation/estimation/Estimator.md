@@ -82,6 +82,9 @@ Estimator.map(
 If `False`, the returned result will not include a covariance.
 Enabling this will also compute the standard errors of the estimated parameters, which are returned in the result object.
 
+???+ warning "Covariance at bounds"
+    The finite-difference Hessian stays inside `bounds` by taking first-order sided steps toward the feasible region where the central step would violate the bounds.
+
 ???+ note "Native optimizer set"
     `mle` and `map` run entirely in the native backend, which ships a curated set of optimizers with no scipy fallback. Optimizer implementations are subclasses of `Optimizer` and are documented with their available options in [Optimizers](./Optimizers.md).
 

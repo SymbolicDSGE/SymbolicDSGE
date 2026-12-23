@@ -48,7 +48,7 @@ __Inputs:__
 | theta0 | `None` | Optimizer starting point per estimated parameter. `None` uses the calibration values. |
 | bounds | `None` | `(lower, upper)` bounds per parameter; `None` on either end leaves that side unbounded. |
 | optimizer | `LBFGSB()` | [`Optimizer`](../../../estimation/Optimizers.md) running the search. |
-| cov_fd_step_scale | `1.0` | Scale of the finite difference step for the parameter covariance. |
+| cov_fd_step_scale | `1.0` | Scale of the finite difference step for the parameter covariance. Steps respect `bounds`, one-sided near a bound. |
 | cov_fd_absolute_floor | `0.1` | Absolute floor of the finite difference step for the parameter covariance. |
 
 __Downstream Fields:__

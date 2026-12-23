@@ -82,7 +82,7 @@ f64 sdsge_dot(const f64 *a, const f64 *b, i64 n);
 f64 sdsge_logdet_from_chol(const f64 *L, i64 n);
 
 /* Lower Cholesky L(n,n) and UL decomposition U(n,n) of S(n,n) (+ jitter on the
- * diagonal). S=LL^T and S=UU^T Returns SDSGE_OK, or SDSGE_NOT_PD if S is not
+ * diagonal). S=LL^T and S=UU^T. Returns SDSGE_OK, or SDSGE_NOT_PD if S is not
  * positive definite. Pass jitter == 0 for a plain factorization. UL does not
  * implement BLAS dispatch. */
 int sdsge_chol(const f64 *S, f64 jitter, f64 *L, i64 n);

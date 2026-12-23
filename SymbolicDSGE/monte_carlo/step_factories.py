@@ -325,7 +325,7 @@ def mle_step(
     optimizer : Optimizer
         Optimizer to use for the estimation. Can be any subclass of :class:`Optimizer`.
     cov_fd_step_scale : float
-        Scale factor for the finite difference step used in computing the covariance of the estimated parameters.
+        Scale factor for the finite difference step used in computing the covariance of the estimated parameters. Steps respect ``bounds``, one-sided near a bound.
     cov_fd_absolute_floor : float
         Absolute floor for the finite difference step used in computing the covariance of the estimated parameters.
 
@@ -413,7 +413,7 @@ def map_step(
     optimizer : Optimizer
         Optimizer to use for the estimation. Can be any subclass of :class:`Optimizer`.
     cov_fd_step_scale : float
-        Scale factor for the finite difference step used in computing the covariance of the estimated parameters.
+        Scale factor for the finite difference step used in computing the covariance of the estimated parameters. Steps respect ``bounds``, one-sided near a bound.
     cov_fd_absolute_floor : float
         Absolute floor for the finite difference step used in computing the covariance of the estimated parameters.
 
