@@ -1,0 +1,19 @@
+name: Close deferred issues
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  issues: write
+
+jobs:
+  close-deferred:
+    if: github.event.label.name == 'deferred' && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh issue close "$ISSUE_NUMBER" --reason "not planned"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
