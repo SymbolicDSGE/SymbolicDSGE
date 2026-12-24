@@ -229,7 +229,7 @@ def _estimation_step(
     bounds: Mapping[str, tuple[float | None, float | None]] | None = None,
     optimizer: Optimizer = LBFGSB(),
     cov_fd_step_scale: float = 1.0,
-    cov_fd_absolute_floor: float = 0.1,
+    cov_fd_absolute_floor: float = 1e-6,
 ) -> MCStep:
     filt = filter.to_spec()
     opt = optimizer.to_spec()
@@ -287,7 +287,7 @@ def mle_step(
     bounds: Mapping[str, tuple[float | None, float | None]] | None = None,
     optimizer: Optimizer = LBFGSB(),
     cov_fd_step_scale: float = 1.0,
-    cov_fd_absolute_floor: float = 0.1,
+    cov_fd_absolute_floor: float = 1e-6,
 ) -> MCStep:
     """ESTIMATION step to run a maximum likelihood estimation on the target model and parameters.
 
@@ -375,7 +375,7 @@ def map_step(
     bounds: Mapping[str, tuple[float | None, float | None]] | None = None,
     optimizer: Optimizer = LBFGSB(),
     cov_fd_step_scale: float = 1.0,
-    cov_fd_absolute_floor: float = 0.1,
+    cov_fd_absolute_floor: float = 1e-6,
 ) -> MCStep:
     """ESTIMATION step to run a maximum a posteriori estimation on the target model and parameters.
 

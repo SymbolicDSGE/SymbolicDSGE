@@ -480,10 +480,9 @@ sdsge_objective_fn sdsge_select_objective(int negate, int has_priors,
                 : pos_table[has_priors][filter_mode];
 }
 
-static inline i64 sdsge_cov_axis_step(f64 theta, f64 mag, f64 central_rel,
-                                      f64 sided_rel, int has_lo, f64 lo,
-                                      int has_hi, f64 hi, f64 *h, f64 *s) {
-  const f64 hc = mag * central_rel;
+static inline i64 sdsge_cov_axis_step(f64 theta, f64 hc, f64 hs, int has_lo,
+                                      f64 lo, int has_hi, f64 hi, f64 *h,
+                                      f64 *s) {
   if (!isfinite(hc) || hc == 0.0) {
     return SDSGE_ESTIMATION_EHESSIAN;
   }
@@ -501,7 +500,7 @@ static inline i64 sdsge_cov_axis_step(f64 theta, f64 mag, f64 central_rel,
   } else {
     *s = (hi - theta >= theta - lo) ? 1.0 : -1.0;
   }
-  *h = mag * sided_rel;
+  *h = hs;
   const f64 reach = theta + 2.0 * *s * *h;
   if ((*s > 0.0 && has_hi && reach > hi) ||
       (*s < 0.0 && has_lo && reach < lo)) {
@@ -562,10 +561,13 @@ i64 sdsge_estimation_cov_factor(sdsge_objective_fn logpost, void *obj_ctx,
   for (i64 i = 0; i < d; ++i) {
     const int has_lo = nbd != NULL && nbd[i] != 0 && nbd[i] <= 2;
     const int has_hi = nbd != NULL && nbd[i] >= 2;
-    if (sdsge_cov_axis_step(theta[i], fmax(fabs(theta[i]), fd_absolute_floor),
-                            central_rel, sided_rel, has_lo,
-                            has_lo ? lo[i] : 0.0, has_hi, has_hi ? hi[i] : 0.0,
-                            &h[i], &s[i]) != SDSGE_ESTIMATION_OK) {
+
+    const f64 mag = fabs(theta[i]);
+    const f64 hc = fmax(mag * central_rel, fd_absolute_floor);
+    const f64 hs = fmax(mag * sided_rel, fd_absolute_floor);
+    if (sdsge_cov_axis_step(theta[i], hc, hs, has_lo, has_lo ? lo[i] : 0.0,
+                            has_hi, has_hi ? hi[i] : 0.0, &h[i],
+                            &s[i]) != SDSGE_ESTIMATION_OK) {
       return SDSGE_ESTIMATION_EHESSIAN;
     }
     x[i] = theta[i] + (s[i] == 0.0 ? h[i] : s[i] * h[i]);

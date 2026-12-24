@@ -386,7 +386,7 @@ cdef void _fill_map_options(sdsge_estimation_options *est, int filter_mode,
     est.nbd = NULL
     est.compute_cov = 0
     est.cov_fd_step_scale = 1.0
-    est.cov_fd_absolute_floor = 0.1
+    est.cov_fd_absolute_floor = 1e-6
     _fill_optim_options(&est.optim, opt)
 
 # --- objective evaluation ----------------------------------------------------
