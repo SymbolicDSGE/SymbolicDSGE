@@ -32,15 +32,22 @@ __Methods:__
 ```python
 FRED.get_series(
     series_id: str,
-    date_range: tuple[str, str] | pd.DatetimeIndex | Literal['max', 'ytd'] | None
+    date_range: tuple[str, str] | pd.DatetimeIndex | Literal['max', 'ytd'] | None,
+    vintage: str | None = None,
 ) -> pd.Series
 ```
 Returns the requested FRED series.
+
+???+ warning "Vintage Metadata"
+    With `#!python vintage` set, the values come from ALFRED but `#!python attrs` describes the current release. Units, base years, and titles may differ from the vintage. `#!python attrs['vintage']` records the requested date.
+
+    Some discontinued IDs have no ALFRED history for older dates. Their releases are typically kept under the successor ID (e.g. `GDPC96` vintages before 2005 are served under `GDPC1`).
 
 | __Argument__ | __Description__ |
 |:-------------|----------------:|
 | series_id | The FRED ID of the requested series. |
 | date_range | Date range in either a `YYYY-MM-DD` format string pair, a `DatetimeIndex`, or a string literal `#!python 'max', 'ytd'`. `#!python None` defaults to `#!python 'max'`. |
+| vintage | ALFRED vintage date in `YYYY-MM-DD` format. The series is returned as published on that date. `#!python None` returns the latest release. |
 
 __Returns:__
 
@@ -53,7 +60,8 @@ __Returns:__
 ```python
 FRED.get_frame(
     series_ids: list[str],
-    date_range: tuple[str, str] | pd.DatetimeIndex | Literal['max', 'ytd'] | None
+    date_range: tuple[str, str] | pd.DatetimeIndex | Literal['max', 'ytd'] | None,
+    vintage: str | None = None,
 ) -> pd.DataFrame
 ```
 
@@ -63,6 +71,7 @@ Returns multiple requested series in a `DataFrame`.
 |:-------------|----------------:|
 | series_ids | The FRED IDs of the requested series. |
 | date_range | Date range in either a `YYYY-MM-DD` format string pair, a `DatetimeIndex`, or a string literal `#!python 'max', 'ytd'`. `#!python None` defaults to `#!python 'max'`. |
+| vintage | ALFRED vintage date in `YYYY-MM-DD` format, applied to every series. `#!python None` returns the latest releases. |
 
 __Returns:__
 

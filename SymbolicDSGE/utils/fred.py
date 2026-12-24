@@ -61,6 +61,7 @@ class FRED:
         date_range: Union[
             tuple[str, str], pd.DatetimeIndex, Literal["max", "ytd"], None
         ],
+        vintage: str | None = None,
     ) -> pd.Series:
         """
         Fetches a time series from the FRED database.
@@ -72,6 +73,9 @@ class FRED:
         date_range : Union[tuple[str, str], pd.DatetimeIndex, Literal["max", "ytd"], None]
             The date range for the data. Can be a tuple of start and end dates (YYYY-MM-DD),
             a Pandas DatetimeIndex, "max" or None for the maximum available range and "ytd" for year-to-date.
+        vintage : str | None
+            ALFRED vintage date (YYYY-MM-DD). The series is returned as published on that date.
+            None fetches the latest release.
 
         Returns
         -------
@@ -97,11 +101,17 @@ class FRED:
         else:
             raise ValueError("Invalid date_range parameter.")
 
+        realtime = (
+            {}
+            if vintage is None
+            else {"realtime_start": vintage, "realtime_end": vintage}
+        )
         series: pd.Series = self.db.get_series(
-            series_id, observation_start=start, observation_end=end
+            series_id, observation_start=start, observation_end=end, **realtime
         )
         info = self.db.get_series_info(series_id)
         series.attrs = info.to_dict()
+        series.attrs["vintage"] = vintage
         return series
 
     def get_frame(
@@ -110,6 +120,7 @@ class FRED:
         date_range: Union[
             tuple[str, str], pd.DatetimeIndex, Literal["max", "ytd"], None
         ],
+        vintage: str | None = None,
     ) -> pd.DataFrame:
         """
         Fetches multiple time series from the FRED database and returns them as a DataFrame.
@@ -121,6 +132,8 @@ class FRED:
         date_range : Union[tuple[str, str], pd.DatetimeIndex, Literal["max", "ytd"], None]
             The date range for the data. Can be a tuple of start and end dates (YYYY-MM-DD),
             a Pandas DatetimeIndex, "max" or None for the maximum available range and "ytd" for year-to-date.
+        vintage : str | None
+            ALFRED vintage date (YYYY-MM-DD), applied to every series. None fetches the latest releases.
 
         Returns
         -------
@@ -130,7 +143,7 @@ class FRED:
         data = {}
         infos = {}
         for series_id in series_ids:
-            data[series_id] = self.get_series(series_id, date_range)
+            data[series_id] = self.get_series(series_id, date_range, vintage)
             infos[series_id] = data[series_id].attrs
 
         df = pd.DataFrame(data)

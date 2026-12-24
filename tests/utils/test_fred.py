@@ -19,14 +19,17 @@ from SymbolicDSGE.utils.fred import FRED
 class _FakeDB:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str | None, str | None]] = []
+        self.realtime: list[dict[str, str]] = []
 
     def get_series(
         self,
         series_id: str,
         observation_start: str | None = None,
         observation_end: str | None = None,
+        **kwargs: str,
     ) -> pd.Series:
         self.calls.append((series_id, observation_start, observation_end))
+        self.realtime.append(kwargs)
         idx = pd.date_range("2020-01-01", periods=3, freq="MS")
         return pd.Series([1.0, 2.0, 3.0], index=idx, name=series_id)
 
@@ -107,6 +110,35 @@ def test_get_frame_combines_series_and_collects_attrs():
     assert list(out.columns) == ["GDP", "CPIAUCSL"]
     assert out.attrs["GDP"]["id"] == "GDP"
     assert out.attrs["CPIAUCSL"]["title"] == "title-CPIAUCSL"
+
+
+def test_get_series_without_vintage_sends_no_realtime_bounds():
+    fred = _fred_with_fake_db()
+    out = fred.get_series("GDP", ("2020-01-01", "2020-12-31"))
+
+    assert fred.db.realtime[-1] == {}
+    assert out.attrs["vintage"] is None
+
+
+def test_get_series_with_vintage_pins_realtime_bounds():
+    fred = _fred_with_fake_db()
+    out = fred.get_series("GDPC1", ("1948-01-01", "2003-03-01"), vintage="2003-05-12")
+
+    assert fred.db.calls[-1] == ("GDPC1", "1948-01-01", "2003-03-01")
+    assert fred.db.realtime[-1] == {
+        "realtime_start": "2003-05-12",
+        "realtime_end": "2003-05-12",
+    }
+    assert out.attrs["vintage"] == "2003-05-12"
+
+
+def test_get_frame_forwards_vintage_to_every_series():
+    fred = _fred_with_fake_db()
+    out = fred.get_frame(["GDPC1", "GDPDEF"], "max", vintage="2003-05-12")
+
+    pinned = {"realtime_start": "2003-05-12", "realtime_end": "2003-05-12"}
+    assert fred.db.realtime == [pinned, pinned]
+    assert out.attrs["GDPDEF"]["vintage"] == "2003-05-12"
 
 
 def test_init_raises_when_optional_dependency_is_missing(monkeypatch):
