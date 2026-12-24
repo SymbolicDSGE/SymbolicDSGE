@@ -54,7 +54,7 @@ Estimator.mle(
     optimizer: Optimizer = LBFGSB(),
     cov: bool = True,  # (2)!
     cov_fd_step_scale: float = 1.0,
-    cov_fd_absolute_floor: float = 0.1,
+    cov_fd_absolute_floor: float = 1e-6,
 ) -> MLEResult
 ```
 
@@ -74,7 +74,7 @@ Estimator.map(
     optimizer: Optimizer = LBFGSB(),
     cov: bool = True, # (1)!
     cov_fd_step_scale: float = 1.0,
-    cov_fd_absolute_floor: float = 0.1,
+    cov_fd_absolute_floor: float = 1e-6,
 ) -> MAPResult
 ```
 
@@ -109,7 +109,7 @@ Estimator.mcmc(
     init_at_map: bool = True,
     map_optimizer: Optimizer = LBFGSB(),  # (12)!
     cov_fd_step_scale: float = 1.0,
-    cov_fd_absolute_floor: float = 0.1,
+    cov_fd_absolute_floor: float = 1e-6,
     n_jobs: int | None = None,
 ) -> MCMCResult
 ```

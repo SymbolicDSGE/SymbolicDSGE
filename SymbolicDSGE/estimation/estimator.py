@@ -371,7 +371,7 @@ class Estimator:
         optimizer: Optimizer = LBFGSB(),
         cov: bool = True,
         cov_fd_step_scale: float = 1.0,
-        cov_fd_absolute_floor: float = 0.1,
+        cov_fd_absolute_floor: float = 1e-6,
     ) -> OptimizationResult:
         optimizer._validate()
         opt = copy(optimizer)
@@ -414,7 +414,7 @@ class Estimator:
         optimizer: Optimizer = LBFGSB(),
         cov: bool = True,
         cov_fd_step_scale: float = 1.0,
-        cov_fd_absolute_floor: float = 0.1,
+        cov_fd_absolute_floor: float = 1e-6,
     ) -> MLEResult:
         """Maximum likelihood estimation of the model parameters given the data and model configuration.
 
@@ -467,7 +467,7 @@ class Estimator:
         optimizer: Optimizer = LBFGSB(),
         cov: bool = True,
         cov_fd_step_scale: float = 1.0,
-        cov_fd_absolute_floor: float = 0.1,
+        cov_fd_absolute_floor: float = 1e-6,
     ) -> MAPResult:
         """Maximum a posteriori estimation of the model parameters given the data, model configuration, and specified priors.
 
@@ -528,7 +528,7 @@ class Estimator:
         init_at_map: bool = True,
         map_optimizer: Optimizer = LBFGSB(),
         cov_fd_step_scale: float = 1.0,
-        cov_fd_absolute_floor: float = 0.1,
+        cov_fd_absolute_floor: float = 1e-6,
         n_jobs: int | None = None,
     ) -> MCMCResult:
         """Markov Chain Monte Carlo sampling of the posterior distribution over the estimated parameters.
