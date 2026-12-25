@@ -1,0 +1,48 @@
+name: Ireland2004
+
+variables: [a, e, z, x, pihat, yhat, ghat, rhat]
+
+shocks: [eps_a, eps_e, eps_z, eps_r]
+
+equations:
+  model:
+    preference_shock: a(t) = rho_a*a(t-1)+eps_a
+    cost_push_shock: e(t) = rho_e*e(t-1)+eps_e
+    technology_shock: z(t) = eps_z
+    is_curve: x(t) = alpha_x*x(t-1)+(1-alpha_x)*x(t+1)-(rhat(t)-pihat(t+1))+(1-omega)*(1-rho_a)*a(t)
+    phillips: pihat(t) = beta*(alpha_pi*pihat(t-1)+(1-alpha_pi)*pihat(t+1))+psi*x(t)-e(t)
+    output_gap: x(t) = yhat(t)-omega*a(t)
+    output_growth: ghat(t) = yhat(t)-yhat(t-1)+z(t)
+    policy: rhat(t)-rhat(t-1) = rho_pi*pihat(t)+rho_g*ghat(t)+rho_x*x(t)+eps_r
+
+  observables:
+    gobs: ghat(t)
+    piobs: pihat(t)
+    robs: rhat(t)
+    ogap: x(t)
+    piann: 4*pihat(t)
+    rann: 4*rhat(t)
+
+calibration:
+  parameters:
+    beta: 0.99
+    alpha_x: 0.25
+    alpha_pi: 0.25
+    rho_a: 0.891739
+    rho_e: 0.978586
+    omega: 0.625
+    psi: 0.1
+    rho_pi: 0.3515
+    rho_g: 0.2556
+    rho_x: 0.0285
+    sig_a: 0.0187
+    sig_e: 0.0014
+    sig_z: 0.0067
+    sig_r: 0.0032
+  shocks:
+    std:
+      eps_a: sig_a
+      eps_e: sig_e
+      eps_z: sig_z
+      eps_r: sig_r
+    corr: {}
