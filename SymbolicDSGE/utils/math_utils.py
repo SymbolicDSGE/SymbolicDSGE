@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 from __future__ import annotations
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -152,7 +153,7 @@ def demean(s: pd.Series | np.ndarray) -> pd.Series | np.ndarray:
         mean_value = np.mean(s)
         demeaned_series = s - mean_value
 
-    return demeaned_series
+    return cast(pd.Series | np.ndarray, demeaned_series)
 
 
 def detrend(s: pd.Series | np.ndarray) -> pd.Series | np.ndarray:
