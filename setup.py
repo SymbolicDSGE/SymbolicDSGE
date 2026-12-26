@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
@@ -148,6 +149,16 @@ def _static_libraries() -> list[tuple[str, list[str], list[str]]]:
     return libraries
 
 
+def _arch_args() -> list[str]:
+    """CPU target flags for the platform the wheel is built for."""
+    target = sysconfig.get_platform()
+    if target.endswith(("x86_64", "amd64")):
+        return ["-march=x86-64-v2", "-mtune=generic"]
+    if target.startswith("macosx") and target.endswith("arm64"):
+        return ["-mcpu=apple-m1", "-mtune=apple-m4"]
+    return []
+
+
 def _compile_args() -> list[str]:
     # Reassociation requires non-stop IEEE arithmetic on GCC. Wheel tests
     # validate the resulting numerical behavior for each compiler target.
@@ -162,6 +173,7 @@ def _compile_args() -> list[str]:
         "-Wno-visibility",
         "-Wno-unused-function",
         "-Wno-unused-but-set-variable",
+        *_arch_args(),
     ]
 
     if os.name == "nt":
