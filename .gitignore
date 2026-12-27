@@ -152,6 +152,7 @@ activemq-data/
 .cache/
 
 # Environments
+*.env
 .envrc
 .venv
 node_modules/
