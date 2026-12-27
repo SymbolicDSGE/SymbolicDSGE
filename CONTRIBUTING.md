@@ -96,25 +96,13 @@ The command installs a hook sequence that will:
 - Run a type check with `mypy`
 - Fix EOF trailing newlines
 - Fix whitespace issues
-- Check for any staged `env` files with populated secrets and block the commit if any are found
 
 This sequence will run on every commit and commits will fail if any of the checks fail.
 `black`, EOF, and whitespace issues will be automatically fixed after the initial failure.
 
 ### Keeping secrets in your local environment
 
-SymbolicDSGE has a `FRED` module that allows users to pull data from St. Louis Fed's FRED API.
-
-You will need a free API key to use this module. You can place that key in a local `.env` file and tell `git` to ignore local changes to that file.
-You will find an empty `.env` file in the repository for this purpose.
-
-With an empty `.env` file in your local repository, run the following command before adding your API key:
-
-```bash
-git update-index --skip-worktree <your-env-file-path>
-```
-
-This command will make git ignore any changes to the file without you having to push a global `.gitignore` change.
+SymbolicDSGE has a `FRED` module that allows users to pull data from St. Louis Fed's FRED API. `.env` files in the repo root will be ignored by git, you can create one to store your API key.
 
 ### Tests
 
