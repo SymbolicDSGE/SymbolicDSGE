@@ -7,7 +7,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterator
 
+import matplotlib
 import pytest
+
+matplotlib.use("Agg")
 
 TESTS_DIR = Path(__file__).resolve().parent
 MODELS_DIR = TESTS_DIR / "fixtures" / "models"
