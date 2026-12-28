@@ -1,4 +1,4 @@
-name: Tests & Badges
+name: Tests
 
 on:
   push:
@@ -22,7 +22,7 @@ env:
 
 jobs:
   suite:
-    name: Tests (${{ matrix.os }})
+    name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -78,7 +78,7 @@ jobs:
           retention-days: 1
 
   finalize-tests:
-    name: Process tests and generate badges
+    name: Finalize tests
     needs: suite
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
