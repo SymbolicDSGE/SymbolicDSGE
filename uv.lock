@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -4076,13 +4076,13 @@ wheels = [
 
 [[package]]
 name = "sdsge-openblas"
-version = "0.3.34.481.2"
+version = "0.3.34.497.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9f/08/39b95f02d94f1ee0d95e160491225a16743a68ae95d856f7d68ed3fca9e5/sdsge_openblas-0.3.34.481.2-py3-none-macosx_11_0_arm64.whl", hash = "sha256:aa874937a6b9525325220a11468c3509bccf1e3b325e9c5246f22e5f20c42b35", size = 5372016, upload-time = "2026-12-26T18:08:06.748Z" },
-    { url = "https://files.pythonhosted.org/packages/b0/3b/683f53fb795fdbb047d524c9a825fb10925a08d0ed62a8a98ce88a0fbc80/sdsge_openblas-0.3.34.481.2-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:da236e63c97d11948537eac9f55688925794b6feabaa1b3ed0c44b43bbb3ec4c", size = 8706409, upload-time = "2026-12-26T18:08:08.562Z" },
-    { url = "https://files.pythonhosted.org/packages/f7/c1/fb53a54c300df0bd59a7aa853168ad92e1eaf621879f8f3fda62a26d437c/sdsge_openblas-0.3.34.481.2-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4f6d6e31d216d59ab2ee7d225f4b6acc1fa8b7fa91f6eafa159c0c09f10edc12", size = 7428432, upload-time = "2026-12-26T18:08:10.629Z" },
-    { url = "https://files.pythonhosted.org/packages/26/7a/2ed41339c31994583fed6bb41170f1c59e5cea1f2365897e678ff557882e/sdsge_openblas-0.3.34.481.2-py3-none-win_amd64.whl", hash = "sha256:cdf27f2baa29da54c9651ba60302cf04ba0156969d4364f450612c6a2bbbcf61", size = 7781245, upload-time = "2026-12-26T18:08:12.358Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/00/0a025eb719a6d0f5972a6d5d68a2c9b8cb2942b0c536c65d2ab2e0f4749a/sdsge_openblas-0.3.34.497.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:d496a1197d5d963b2dc7f2dace2aba52375ecf3d47cca60240d8bca1b1d6cdaf", size = 5378917, upload-time = "2026-12-28T17:58:37.588Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/da/0c88a56ffc7af49bf1dc484c52c9167e3fe8161ea2a1c74c70f88943f954/sdsge_openblas-0.3.34.497.0-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b90bec61f6ae9374d844411623978fda8f4a974f4370b38a2a6b9b41f4623302", size = 8713315, upload-time = "2026-12-28T17:58:39.302Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/ba/49253f50080328fe0ddd0a297235f19d9bf129c125d16e35b4e539b201ac/sdsge_openblas-0.3.34.497.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ce4194e7865d781eac479011343dbc808fdaec74ac9718dbe1d13b2ebdce97b4", size = 7438243, upload-time = "2026-12-28T17:58:41.22Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/62/4cbf39ce0eec33240cb0ba003b764ecc1293bea2315ac7eff8c6067f9309/sdsge_openblas-0.3.34.497.0-py3-none-win_amd64.whl", hash = "sha256:3fabf92eef7f73905472209ddacade6a1a1fce87483cabd22fdbfda4ac1cdfa9", size = 7793105, upload-time = "2026-12-28T17:58:42.828Z" },
 ]
 
 [[package]]
@@ -4240,7 +4240,7 @@ requires-dist = [
     { name = "python-dotenv", marker = "extra == 'fred'", specifier = ">=1.2.3" },
     { name = "pyyaml", specifier = ">=6.0.5" },
     { name = "scipy", specifier = ">=1.16.3" },
-    { name = "sdsge-openblas", specifier = "==0.3.34.481.2" },
+    { name = "sdsge-openblas", specifier = "==0.3.34.497.0" },
     { name = "sympy", specifier = ">=1.14.0" },
     { name = "threadpoolctl", specifier = ">=3.8.0" },
 ]
