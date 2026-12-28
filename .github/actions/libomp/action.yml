@@ -118,7 +118,6 @@ runs:
 
     # Advisory only, cannot fail: both halves are pinned, so
     # brew moving ahead changes nothing until someone bumps `llvm-version`.
-    # The weekly warmer runs this too, a notice is broadcasted from there as well.
     - name: Signal newer Homebrew LLVM
       shell: bash
       env:

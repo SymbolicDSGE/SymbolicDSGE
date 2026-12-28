@@ -1,4 +1,4 @@
-name: Tests & Badges
+name: Tests
 
 on:
   push:
@@ -6,28 +6,49 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1" # Linux and Windows
+    - cron: "0 3 * * 0" # macOS
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event.schedule || github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  COVERAGE: coverage@7.16.2
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  suite:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(
+            github.event.schedule == '0 3 * * 0' && '["macos-latest"]'
+            || github.event.schedule == '0 3 * * 1' && '["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest"]'
+            || '["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest", "macos-latest"]'
+          ) }}
+    env:
+      UV_PYTHON: ${{ github.event_name == 'schedule' && '3.11' || '3.13' }}
+      SDSGE_TOOLCHAIN: ${{ matrix.os == 'windows-latest' && 'clang-cl' || '' }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Set up macOS OpenMP toolchain
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/libomp
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: ${{ env.UV_PYTHON }}
 
       - name: Set up uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
@@ -46,69 +67,91 @@ jobs:
         shell: bash
         run: |
           uv run pytest -q ./tests -n auto --dist loadgroup --cov --cov-report=
+          mv .coverage ".coverage.${{ matrix.os }}"
 
-      - name: Report coverage
-        if: always()
-        shell: bash
-        run: |
-          if [ ! -f .coverage ]; then
-            echo "No coverage data written; skipping report."
-            exit 0
-          fi
-          mkdir -p coverage
-          uv run coverage report --show-missing
-          uv run coverage xml -o coverage/coverage.xml
-
-      - name: Compute coverage percent
-        id: cov
-        shell: bash
-        run: |
-          python - << 'PY'
-          import os
-          import xml.etree.ElementTree as ET
-          tree = ET.parse("coverage/coverage.xml")
-          root = tree.getroot()
-          rate = float(root.attrib["line-rate"]) * 100.0
-          rounded = round(rate)
-          print(f"Coverage: {rate:.2f}%")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"percent={rounded}\n")
-          PY
-
-      - name: Generate badges
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/badges"
-          curl -fsSL -o "$RUNNER_TEMP/badges/coverage-badge.svg" \
-            "https://img.shields.io/badge/coverage-${{ steps.cov.outputs.percent }}%25-2e7d32?style=flat&labelColor=333333"
-          curl -fsSL -o "$RUNNER_TEMP/badges/tests-badge.svg" \
-            "https://img.shields.io/badge/tests-passing-2e7d32?style=flat&labelColor=333333"
-
-      - name: Publish badges
-        if: ${{ github.event_name == 'push' }}
-        uses: ./.github/actions/publish-badges
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
         with:
-          source-dir: ${{ runner.temp }}/badges
+          name: coverage-${{ matrix.os }}
+          path: .coverage.${{ matrix.os }}
+          include-hidden-files: true
+          retention-days: 1
 
-  test_failed_badge:
+  finalize-tests:
+    name: Finalize tests
+    needs: suite
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    needs: [test]
-    if: ${{ always() && needs.test.result == 'failure' && github.event_name == 'push' }}
     permissions:
       contents: write
+      issues: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Generate failing tests badge
+      - name: Download coverage
+        if: needs.suite.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: Set up uv
+        if: needs.suite.result == 'success'
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      - name: Combine coverage
+        id: cov
+        if: needs.suite.result == 'success'
         shell: bash
         run: |
+          uvx "$COVERAGE" combine
+          uvx "$COVERAGE" report --show-missing
+          echo "percent=$(uvx "$COVERAGE" report --format=total --precision=0)" >> "$GITHUB_OUTPUT"
+
+      - name: Generate badges
+        if: github.event_name == 'push' && (needs.suite.result == 'success' || needs.suite.result == 'failure')
+        shell: bash
+        env:
+          RESULT: ${{ needs.suite.result }}
+          PERCENT: ${{ steps.cov.outputs.percent }}
+        run: |
           mkdir -p "$RUNNER_TEMP/badges"
-          curl -fsSL -o "$RUNNER_TEMP/badges/tests-badge.svg" \
-            "https://img.shields.io/badge/tests-failing-c62828?style=flat&labelColor=333333"
+          if [ "$RESULT" = success ]; then
+            curl -fsSL -o "$RUNNER_TEMP/badges/coverage-badge.svg" \
+              "https://img.shields.io/badge/coverage-${PERCENT}%25-2e7d32?style=flat&labelColor=333333"
+            curl -fsSL -o "$RUNNER_TEMP/badges/tests-badge.svg" \
+              "https://img.shields.io/badge/tests-passing-2e7d32?style=flat&labelColor=333333"
+          else
+            curl -fsSL -o "$RUNNER_TEMP/badges/tests-badge.svg" \
+              "https://img.shields.io/badge/tests-failing-c62828?style=flat&labelColor=333333"
+          fi
 
       - name: Publish badges
+        if: github.event_name == 'push' && (needs.suite.result == 'success' || needs.suite.result == 'failure')
         uses: ./.github/actions/publish-badges
         with:
           source-dir: ${{ runner.temp }}/badges
+
+      - name: Report scheduled failure
+        if: github.event_name == 'schedule' && needs.suite.result == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Scheduled tests are failing"
+          number="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "The scheduled cp311 run failed: $RUN_URL"
+          fi
+
+      - name: Require every leg to pass
+        if: needs.suite.result != 'success'
+        run: exit 1

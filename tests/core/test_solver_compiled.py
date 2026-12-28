@@ -21,8 +21,7 @@ from SymbolicDSGE._ckernels.core import jacobian_eval, measurement_eval
 
 
 def _nonlinear_compile_yaml() -> str:
-    return textwrap.dedent(
-        """
+    return textwrap.dedent("""
         name: "NONLINEAR_COMPILE_LINEARIZE_TEST"
         variables: [a, k, z]
         shocks:
@@ -50,8 +49,7 @@ def _nonlinear_compile_yaml() -> str:
               e_a: sig_a
               e_z: sig_z
             corr: {}
-        """
-    )
+        """)
 
 
 def _cur_syms(compiled):

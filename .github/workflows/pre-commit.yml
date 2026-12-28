@@ -22,8 +22,18 @@ jobs:
       pull-requests: write
     env:
       PRE_COMMIT_HOME: ${{ github.workspace }}/.cache/pre-commit
+      # Fork and Dependabot runs get no repo secrets and fall back to GITHUB_TOKEN.
+      HAS_BOT: ${{ secrets.CI_BOT_PRIVATE_KEY != '' }}
 
     steps:
+      - name: Create bot token
+        id: bot
+        if: ${{ env.HAS_BOT == 'true' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+
       - name: Checkout
         if: ${{ github.event_name != 'pull_request' }}
         uses: actions/checkout@v6
@@ -34,6 +44,9 @@ jobs:
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.ref }}
+          # The autofix push below reuses these credentials; a GITHUB_TOKEN push
+          # starts no workflows and leaves the new head without required checks.
+          token: ${{ steps.bot.outputs.token || github.token }}
 
       - name: Set up Python
         id: setup-python
@@ -104,7 +117,7 @@ jobs:
           # A PAT (or GitHub App token) lets the resulting PR trigger CI so it can
           # satisfy the branch's required status checks; the default GITHUB_TOKEN
           # opens the PR but its events do not start further workflow runs.
-          token: ${{ secrets.CI_BOT_TOKEN || github.token }}
+          token: ${{ steps.bot.outputs.token || github.token }}
           commit-message: "ci: apply pre-commit fixes"
           branch: ci/pre-commit-fixes
           delete-branch: true
@@ -121,13 +134,15 @@ jobs:
       - name: Commit and push autofix changes to pull request
         if: ${{ steps.autofix.outputs.changed == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         shell: bash
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
           git add -u
           git commit -m "ci: apply pre-commit fixes"
-          git push origin HEAD:${{ github.event.pull_request.head.ref }}
+          git push origin "HEAD:$HEAD_REF"
 
       - name: Fail if autofix changes cannot be pushed
         if: ${{ steps.autofix.outputs.changed == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -157,25 +172,16 @@ jobs:
         with:
           source-dir: ${{ runner.temp }}/badges
 
-  pre_commit_failed_badge:
-    runs-on: ubuntu-latest
-    needs: [pre_commit]
-    if: ${{ always() && needs.pre_commit.result == 'failure' && github.event_name == 'push' }}
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
       - name: Generate failing pre-commit badge
+        if: ${{ failure() && github.event_name == 'push' }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/badges"
           curl -fsSL -o "$RUNNER_TEMP/badges/pre-commit-badge.svg" \
             "https://img.shields.io/badge/pre--commit-failing-c62828?style=flat&labelColor=333333"
 
-      - name: Publish pre-commit badge
+      - name: Publish failing pre-commit badge
+        if: ${{ failure() && github.event_name == 'push' }}
         uses: ./.github/actions/publish-badges
         with:
           source-dir: ${{ runner.temp }}/badges

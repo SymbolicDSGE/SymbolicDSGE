@@ -1,7 +1,6 @@
 name: Wheels, Publish & Release
 
 on:
-  pull_request:
   push:
     tags:
       - "v*"
@@ -19,20 +18,21 @@ on:
 permissions:
   contents: read
 
-# A force-push supersedes a PR run and frees its share of the job budget; a tag
-# gets its own group and is never cancelled mid-publish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   # Gated per step: a skipped job would skip the builds that need it.
   check_tag:
     name: Tag matches version
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Ensure tag matches package version
+        id: tag
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.publish)
         shell: bash
         env:
@@ -43,6 +43,7 @@ jobs:
             echo "::error::Tag $TAG does not match package version $pkg"
             exit 1
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build_wheels:
     name: Wheels (${{ matrix.os }}, ${{ matrix.shard.name }})
@@ -64,9 +65,7 @@ jobs:
           - name: cp314-cp315
             build: "cp314-* cp315-*"
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - uses: actions/checkout@v6
 
       # Cached by itself and skipped on a hit; the action says why the save
       # is an ordinary step rather than a post step.
@@ -84,7 +83,6 @@ jobs:
           CIBW_ENVIRONMENT_WINDOWS: SDSGE_TOOLCHAIN=clang-cl
 
       - name: Upload wheels
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: wheels-${{ matrix.os }}-${{ matrix.shard.name }}
@@ -95,25 +93,57 @@ jobs:
     needs: check_tag
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          version: "0.13.4"
+          enable-cache: false
       - name: Build sdist
         run: uv build --sdist
+      - name: Check sdist against git
+        run: uvx check-manifest
       - name: Upload sdist
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: sdist
           path: dist/*.tar.gz
 
+  check_wheels:
+    name: Wheel contents
+    needs: build_wheels
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+      - name: Check wheel contents
+        shell: bash
+        run: |
+          status=0
+          for whl in dist/*.whl; do
+            files="$(unzip -Z1 "$whl")"
+            missing=()
+            grep -qx 'SymbolicDSGE/py.typed' <<< "$files" || missing+=("py.typed")
+            grep -q '\.pyi$' <<< "$files" || missing+=(".pyi stubs")
+            if [[ "$whl" == *win_amd64.whl ]]; then
+              grep -q '\.dll$' <<< "$files" || missing+=(".dll")
+            fi
+            if (( ${#missing[@]} )); then
+              echo "::error::$(basename "$whl") is missing: ${missing[*]}"
+              status=1
+            fi
+          done
+          exit "$status"
+
   publish:
     name: Publish & Release
-    needs: [build_wheels, build_sdist]
+    needs: [check_tag, check_wheels, build_sdist]
     if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-latest
     environment: pypi
@@ -121,25 +151,7 @@ jobs:
       contents: write     # create release + upload assets
       id-token: write     # PyPI Trusted Publishing
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Resolve tag name
-        id: vars
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            TAG="${{ inputs.tag }}"
-          else
-            TAG="${{ github.ref_name }}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
 
       - name: Download wheels
         uses: actions/download-artifact@v4
@@ -153,7 +165,10 @@ jobs:
           name: sdist
           path: dist
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          version: "0.13.4"
+          enable-cache: false
       - name: Publish to PyPI
         run: uv publish
 
@@ -161,8 +176,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.vars.outputs.tag }}
-          name: ${{ steps.vars.outputs.tag }}
+          tag_name: ${{ needs.check_tag.outputs.tag }}
+          name: ${{ needs.check_tag.outputs.tag }}
           draft: true
           files: |
             dist/*.whl
