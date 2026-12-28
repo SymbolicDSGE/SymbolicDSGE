@@ -23,7 +23,13 @@ env:
 jobs:
   suite:
     name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest'
+          && vars.MAC_ROUTE_TO_LOCAL == 'true'
+          && (github.event_name != 'pull_request'
+              || github.event.pull_request.head.repo.full_name == github.repository)
+          && 'm2-local'
+          || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
