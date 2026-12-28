@@ -112,7 +112,7 @@ jobs:
 
       - name: Open a PR with the autofix changes
         if: ${{ steps.autofix.outputs.changed == 'true' && github.event_name != 'pull_request' }}
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           # A PAT (or GitHub App token) lets the resulting PR trigger CI so it can
           # satisfy the branch's required status checks; the default GITHUB_TOKEN
