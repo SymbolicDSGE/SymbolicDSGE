@@ -77,7 +77,8 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-  test:
+  finalize-tests:
+    name: Process tests and generate badges
     needs: suite
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
