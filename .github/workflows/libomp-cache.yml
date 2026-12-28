@@ -8,14 +8,12 @@ name: libomp cache
 # readable from the current branch and the default branch only, so an entry
 # warmed on a feature branch is invisible to every other branch and to pull
 # requests from them.
+#
+# Unused caches are evicted after 7 days; the weekly scheduled macOS leg in
+# tests-and-badges.yml restores the entry on `main` and keeps it alive.
 
 on:
   workflow_dispatch:
-  schedule:
-    # Unused caches are evicted after 7 days and nothing else runs macOS on a
-    # schedule, so refresh weekly to keep the entry alive. Scheduled runs only
-    # ever use the default branch, which is where the entry has to live anyway.
-    - cron: "0 0 * * 1"
 
 concurrency:
   group: libomp-cache

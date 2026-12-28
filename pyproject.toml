@@ -141,6 +141,10 @@ addopts = "--import-mode=importlib"
 
 [tool.coverage.run]
 source = ["SymbolicDSGE"]
+relative_files = true
+
+[tool.coverage.paths]
+source = ["SymbolicDSGE/", "SymbolicDSGE\\", "*/SymbolicDSGE/", "*\\SymbolicDSGE\\"]
 
 [tool.coverage.report]
 # numba compiles @njit / @cfunc bodies to machine code, so coverage.py cannot
@@ -151,6 +155,26 @@ source = ["SymbolicDSGE"]
 exclude_also = [
     '^\s*@njit',
     '^\s*@cfunc',
+]
+
+[tool.check-manifest]
+ignore = [
+    ".github/*",
+    ".pre-commit-config.yaml",
+    "benchmarks/*",
+    "CITATION.cff",
+    "CONTRIBUTING.md",
+    "docs/*",
+    "examples/*",
+    "mkdocs.yml",
+    "MODELS/*",
+    "mypy.ini",
+    "REUSE.toml",
+    "SymbolicDSGE/_ckernels/README.md",
+    "tests/*",
+    "uv.lock",
+    # Cython output: generated in the sdist build, ignored by git.
+    "SymbolicDSGE/_ckernels/*/_*.c",
 ]
 
 [tool.cibuildwheel]
