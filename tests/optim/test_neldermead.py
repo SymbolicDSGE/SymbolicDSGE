@@ -103,14 +103,13 @@ def test_plus_inf_returns_do_not_derail_search():
     assert np.isfinite(r["fun"]) and r["fun"] < 1e-8
 
 
-def test_all_infeasible_start_reports_failure_not_false_success():
-    # Every initial-simplex vertex is +inf: NM has no signal to escape, and the
-    # convergence delta is inf-inf == NaN. The NaN-propagating max must fail the
-    # convergence test (matching scipy's np.max), so the driver reports
-    # status!=0 rather than "converging" at the garbage start.
+def test_all_infeasible_start_reports_infeasible():
+    # Every initial-simplex vertex is +inf: the driver stops after evaluating
+    # the simplex instead of shrinking onto an infeasible point.
     x0 = np.array([-5.0, 1.0], dtype=np.float64)
     r = run_neldermead("rosen_halfplane", x0, **_TOL)
-    assert r["status"] != EstimStatus.OK
+    assert r["status"] == EstimStatus.EINFEASIBLE
+    assert r["nfev"] == x0.size + 1
     assert not np.isfinite(r["fun"])
 
 

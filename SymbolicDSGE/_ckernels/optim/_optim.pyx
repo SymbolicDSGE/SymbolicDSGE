@@ -111,6 +111,17 @@ cdef double _obj_rosen_halfplane(const double *x, void *ctx) noexcept nogil:
     return _obj_rosenbrock(x, ctx)
 
 
+cdef double _obj_quad_box(const double *x, void *ctx) noexcept nogil:
+    # quad restricted to the unit box [0, 1]^n; +inf outside. Puts a feasibility
+    # wall on both sides of every coordinate for finite-difference steps.
+    cdef ObjCtx *c = <ObjCtx *>ctx
+    cdef int64_t i
+    for i in range(c.n):
+        if x[i] < 0.0 or x[i] > 1.0:
+            return INFINITY
+    return _obj_quad(x, ctx)
+
+
 cdef sdsge_objective_fn _objective(str name) except NULL:
     if name == "rosenbrock":
         return _obj_rosenbrock
@@ -120,6 +131,8 @@ cdef sdsge_objective_fn _objective(str name) except NULL:
         return _obj_double_well
     if name == "rosen_halfplane":
         return _obj_rosen_halfplane
+    if name == "quad_box":
+        return _obj_quad_box
     raise ValueError(f"unknown objective {name!r}")
 
 
@@ -138,8 +151,8 @@ def run_lbfgsb(
 ):
     """Minimize a benchmark objective with native L-BFGS-B. ``bounds`` is None
     (unbounded) or a length-n list of (lo, hi) with None for a missing side.
-    ``params`` feeds the parametrized objectives (``quad``). Returns a result
-    dict mirroring the lean native struct."""
+    ``params`` feeds the parametrized objectives (``quad``, ``quad_box``).
+    Returns a result dict mirroring the lean native struct."""
     cdef int64_t n = x0.shape[0]
     if n < 1:
         raise ValueError("x0 must have at least one element.")
@@ -219,9 +232,9 @@ def run_neldermead(
 ):
     """Minimize a benchmark objective with native Nelder-Mead. ``bounds`` is None
     (unbounded) or a length-n list of (lo, hi) with None for a missing side.
-    ``params`` feeds the parametrized objectives (``quad``). ``maxiter``/``maxfun``
-    of 0 default to ``N*200`` (scipy's rule). Returns a result dict mirroring the
-    lean native struct."""
+    ``params`` feeds the parametrized objectives (``quad``, ``quad_box``).
+    ``maxiter``/``maxfun`` of 0 default to ``N*200`` (scipy's rule). Returns a
+    result dict mirroring the lean native struct."""
     cdef int64_t n = x0.shape[0]
     if n < 1:
         raise ValueError("x0 must have at least one element.")
