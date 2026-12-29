@@ -131,14 +131,18 @@ i64 sdsge_neldermead(sdsge_objective_fn obj, void *obj_ctx, i64 n,
   nm_sort(sim, fsim, np1, N, tmprow);
 
   i64 nit = 1;
+  i64 status = SDSGE_OPTIM_OK;
+
+  if (nfev == np1 && !isfinite(fsim[0])) {
+    status = SDSGE_OPTIM_EINFEASIBLE;
+    goto done;
+  }
 
   while (nfev < maxfun && nit < maxiter) {
     /* Convergence: simplex spread and objective spread both within tol. A +inf
      * fsim entry keeps max_df at +inf, so an infeasible vertex never lets the
-     * search terminate early. The `> || isnan` form is a NaN-propagating max
-     * matching numpy's np.max: when the best vertex is itself infeasible,
-     * fsim[0]-fsim[r] is inf-inf == NaN, and a NaN spread must fail the test
-     * (scipy: `nan <= fatol` is False) rather than read as zero. */
+     * search terminate early. The `> || isnan` form is NaN-propagating,
+     * matching numpy's np.max. */
     f64 max_dx = 0.0, max_df = 0.0;
     for (i64 r = 1; r < np1; ++r) {
       const f64 *row = sim + (size_t)r * nd;
@@ -275,7 +279,6 @@ i64 sdsge_neldermead(sdsge_objective_fn obj, void *obj_ctx, i64 n,
     nm_sort(sim, fsim, np1, N, tmprow);
   }
 
-  i64 status = SDSGE_OPTIM_OK;
   if (nfev >= maxfun) {
     status = SDSGE_OPTIM_EMAXFUN;
   } else if (nit >= maxiter) {
@@ -284,6 +287,7 @@ i64 sdsge_neldermead(sdsge_objective_fn obj, void *obj_ctx, i64 n,
 
   /* The simplex is sorted at every exit (init, loop-bottom, or convergence
    * break after a prior sort), so sim[0]/fsim[0] are the optimum. */
+done:
   memcpy(x, sim, nd * sizeof(f64));
   const f64 fval = fsim[0];
 

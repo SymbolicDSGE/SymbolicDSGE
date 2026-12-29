@@ -106,6 +106,55 @@ def test_each_cap_reports_its_own_status(cap, status):
     assert r["status"] == status
 
 
+def test_infeasible_start_reports_infeasible():
+    x0 = np.array([-5.0, 1.0])
+    r = run_lbfgsb("rosen_halfplane", x0)
+    assert r["status"] == EstimStatus.EINFEASIBLE
+    assert r["nfev"] == 1
+    assert not np.isfinite(r["fun"])
+    np.testing.assert_array_equal(r["x"], x0)
+
+
+def test_nonfinite_trial_step_backtracks():
+    # The first trial is a unit step along -g ~ (-249, 250), which lands at
+    # x[0] ~ -0.2 in the infeasible half-plane.
+    r = run_lbfgsb("rosen_halfplane", np.array([0.5, -1.0]))
+    assert r["status"] == EstimStatus.OK
+    np.testing.assert_allclose(r["x"], np.ones(2), atol=1e-4)
+
+
+def test_nonfinite_difference_retries_opposite_direction():
+    # Unbounded start on the upper wall: every forward step is +inf.
+    d = np.array([1.0, 2.0])
+    xs = np.array([0.5, 0.25])
+    r = run_lbfgsb("quad_box", np.ones(2), params=np.concatenate([d, xs]))
+    assert r["status"] == EstimStatus.OK
+    np.testing.assert_allclose(r["x"], xs, atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("bounds", "status"),
+    [
+        ([(0.0, 1.0)], None),
+        (None, EstimStatus.EINFEASIBLE),
+    ],
+)
+def test_difference_step_fits_the_box(bounds, status):
+    # fd_step 0.75 from 0.5 leaves [0, 1] in both directions. With the box known
+    # the step shrinks to the farther bound; without it both steps are +inf.
+    params = np.array([1.0, 0.25])
+    r = run_lbfgsb(
+        "quad_box", np.array([0.5]), bounds=bounds, params=params, fd_step=0.75
+    )
+    if status is None:
+        assert r["status"] != EstimStatus.EINFEASIBLE
+        assert 0.0 <= r["x"][0] <= 1.0
+    else:
+        assert r["status"] == status
+        assert r["nfev"] == 3
+        assert np.isfinite(r["fun"])
+
+
 def test_result_reports_finite_fun_and_counts():
     r = run_lbfgsb("rosenbrock", np.zeros(4))
     assert np.isfinite(r["fun"])

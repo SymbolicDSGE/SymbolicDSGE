@@ -12,7 +12,9 @@ cdef extern from "../optim/optim.h":
     int SDSGE_OPTIM_EMAXITER
     int SDSGE_OPTIM_EMAXFUN
     int SDSGE_OPTIM_ELINESEARCH
-
+    int SDSGE_OPTIM_EINFEASIBLE
+    int SDSGE_OPTIM_WROUNDING
+    int SDSGE_OPTIM_WSTPMIN
 cdef extern from "estimation.h":
     int SDSGE_ESTIMATION_ENOTSPD
     int SDSGE_ESTIMATION_EHESSIAN
@@ -35,6 +37,9 @@ class EstimStatus(IntEnum):
     ECOVNOTRUN = SDSGE_ESTIMATION_ECOVNOTRUN
     EPOINTINIT = SDSGE_MCMC_EPOINTINIT
     ENOTRUN = SDSGE_MCMC_ENOTRUN
+    EINFEASIBLE = SDSGE_OPTIM_EINFEASIBLE
+    WROUNDING = SDSGE_OPTIM_WROUNDING
+    WSTPMIN = SDSGE_OPTIM_WSTPMIN
 
     @property
     def message(self) -> str:
@@ -58,4 +63,9 @@ _MESSAGES = {
                              "Lower `init_scale`."),
     EstimStatus.ENOTRUN: ("The chain did not run due to an upstream error "
                           "before sampling. Check the error messages on other chains."),
+    EstimStatus.EINFEASIBLE: ("The objective is not finite at the initial point."),
+    EstimStatus.WROUNDING: ("Line search stalled. Rounding errors prevent "
+                            "progress along the steepest-descent direction."),
+    EstimStatus.WSTPMIN: ("Line search stalled. The step shrank to zero "
+                          "without sufficient decrease."),
 }

@@ -18,9 +18,9 @@ class OptimResult(TypedDict):
     status: int
 
 # Native optimizer drivers over the synthetic benchmark objectives
-# ("rosenbrock", "quad", "double_well", "rosen_halfplane"). ``bounds`` is None
-# (unbounded) or a length-n sequence of (lo, hi) with None for a missing side;
-# ``params`` feeds the parametrized objectives (e.g. "quad").
+# ("rosenbrock", "quad", "double_well", "rosen_halfplane", "quad_box"). ``bounds``
+# is None (unbounded) or a length-n sequence of (lo, hi) with None for a missing
+# side; ``params`` feeds the parametrized objectives ("quad", "quad_box").
 
 def run_lbfgsb(
     objective: str,
