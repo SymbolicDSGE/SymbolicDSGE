@@ -5,10 +5,13 @@
 #include <float.h>
 #include <math.h>
 
+#define LNSRLB_WXTOL -2
+
 // Internal functions
 
-static f64 lbfgsb_fg(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *x,
-                     f64 fd_step, f64 *g, i64 *nfev);
+static int lbfgsb_fg(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *x,
+                     const f64 *l, const f64 *u, const i64 *nbd, f64 fd_step,
+                     f64 *f, f64 *g, i64 *nfev);
 static void active(i64 n, f64 *l, f64 *u, i64 *nbd, f64 *x, i64 *iwhere,
                    i64 *cnstnd, i64 *boxed);
 static void bmv(i64 m, f64 *sy, f64 *wt, i64 col, f64 *v, f64 *p, i64 *info);
@@ -51,31 +54,50 @@ arena_size sdsge_lbfgsb_arena_size(i64 n, i64 m) {
   return make_sizer(2 * m * n + 8 * n + 11 * m * m + 8 * m, 4 * n);
 }
 
-/* f at x and its forward-difference gradient in g, matching scipy's default
- * (no jac): step = fd_step if > 0 else sqrt(eps)*max(1,|x_i|). Every objective
- * call counts in nfev. A non-finite f marks an infeasible point: g is left at
- * zero so the line search reduces the step on f alone. */
-f64 lbfgsb_fg(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *x, f64 fd_step,
+/* f at x into *f and its forward-difference gradient into g, with step
+ * fd_step if > 0 else sqrt(eps)*max(1,|x_i|). As in scipy, a step leaving the
+ * box is reversed, or shrunk to the farther bound when neither direction fits.
+ * A non-finite difference is retried in the opposite direction when that fits
+ * the box. Returns 0 when f or a component of g is non-finite. Every objective
+ * call counts in nfev. */
+int lbfgsb_fg(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *x,
+              const f64 *l, const f64 *u, const i64 *nbd, f64 fd_step, f64 *f,
               f64 *g, i64 *nfev) {
-  const f64 f = obj(x, obj_ctx);
+  const f64 f0 = obj(x, obj_ctx);
   (*nfev)++;
-  if (!isfinite(f)) {
-    for (i64 i = 0; i < n; ++i) {
-      g[i] = 0.0;
-    }
-    return f;
+  *f = f0;
+  if (!isfinite(f0)) {
+    return 0;
   }
   const f64 rel = sqrt(DBL_EPSILON);
   for (i64 i = 0; i < n; ++i) {
     const f64 xi = x[i];
-    const f64 h = fd_step > 0.0 ? fd_step : rel * fmax(1.0, fabs(xi));
+    const f64 lo = (nbd[i] == 1 || nbd[i] == 2) ? xi - l[i] : INFINITY;
+    const f64 up = (nbd[i] == 2 || nbd[i] == 3) ? u[i] - xi : INFINITY;
+    f64 h = fd_step > 0.0 ? fd_step : rel * fmax(1.0, fabs(xi));
+    if (h > up) {
+      h = (h <= lo) ? -h : ((up >= lo) ? up : -lo);
+    }
+    if (h == 0.0) {
+      g[i] = 0.0;
+      continue;
+    }
     x[i] = xi + h;
-    const f64 fp = obj(x, obj_ctx);
+    f64 fp = obj(x, obj_ctx);
     (*nfev)++;
+    if (!isfinite(fp) && ((h > 0.0) ? (h <= lo) : (-h <= up))) {
+      h = -h;
+      x[i] = xi + h;
+      fp = obj(x, obj_ctx);
+      (*nfev)++;
+    }
     x[i] = xi;
-    g[i] = isfinite(fp) ? (fp - f) / h : 0.0;
+    if (!isfinite(fp)) {
+      return 0;
+    }
+    g[i] = (fp - f0) / h;
   }
-  return f;
+  return 1;
 }
 
 i64 sdsge_lbfgsb(sdsge_objective_fn obj, void *obj_ctx, i64 n,
@@ -138,6 +160,7 @@ i64 sdsge_lbfgsb(sdsge_objective_fn obj, void *obj_ctx, i64 n,
   i64 *nbd = indx2 + n;
 
   i64 i, cnstnd, boxed, wrk;
+  int ls;
   i64 status = SDSGE_OPTIM_OK;
   i64 updatd = 0; // bool  : Whether L-BFGS matrix is updated
   i64 col = 0;    // size  : Actual number of variable metric corrections
@@ -164,7 +187,11 @@ i64 sdsge_lbfgsb(sdsge_objective_fn obj, void *obj_ctx, i64 n,
   // Initialize iwhere & project x onto the feasible set
   active(n, l, u, nbd, x, iwhere, &cnstnd, &boxed);
 
-  f = lbfgsb_fg(obj, obj_ctx, n, x, opt->fd_step, g, &nfev);
+  if (!lbfgsb_fg(obj, obj_ctx, n, x, l, u, nbd, opt->fd_step, &f, g, &nfev)) {
+    status = SDSGE_OPTIM_EINFEASIBLE;
+    sbgnrm = NAN;
+    goto done;
+  }
 
   // Compute the infinity norm of the (-) projected gradient.
   projgr(n, l, u, nbd, x, g, &sbgnrm);
@@ -263,46 +290,56 @@ i64 sdsge_lbfgsb(sdsge_objective_fn obj, void *obj_ctx, i64 n,
       d[i] = z[i] - x[i];
     }
 
-    if (!lnsrlb(obj, obj_ctx, n, l, u, nbd, x, &f, &fold, g, d, r, t, z, &stp,
+    ls = lnsrlb(obj, obj_ctx, n, l, u, nbd, x, &f, &fold, g, d, r, t, z, &stp,
                 &dtd, &gd, &gdold, iter, boxed, cnstnd, opt->maxls,
-                opt->fd_step, &nfev)) {
+                opt->fd_step, &nfev);
+
+    if (ls == 0 || (ls != 1 && !(f < fold))) {
       sdsge_shim_dcopy(&n, t, &one_int, x, &one_int);
       sdsge_shim_dcopy(&n, r, &one_int, g, &one_int);
       f = fold;
+    } else {
+      iter++;
 
-      if (col == 0) {
-        status = SDSGE_OPTIM_ELINESEARCH;
+      // Compute the infinity norm of the projected (-)gradient.
+      projgr(n, l, u, nbd, x, g, &sbgnrm);
+
+      if (opt->maxiter > 0 && iter >= opt->maxiter) {
+        status = SDSGE_OPTIM_EMAXITER;
+        goto done;
+      } else if (opt->maxfun > 0 && nfev > opt->maxfun) {
+        status = SDSGE_OPTIM_EMAXFUN;
         goto done;
       }
-      // Refresh the lbfgs memory and restart the iteration.
+
+      // Test for termination. The f-progress test only follows an
+      // accepted step; a stalled one says nothing about convergence.
+      if (sbgnrm <= pgtol) {
+        goto done;
+      }
+      if (ls == 1) {
+        ddum = fmax(fmax(fabs(fold), fabs(f)), 1.0);
+        if ((fold - f) <= tol * ddum) {
+          goto done;
+        }
+      }
+    }
+
+    if (ls != 1) {
+      // A failed or stalled line search terminates on an empty memory;
+      // otherwise refresh the lbfgs memory and restart the iteration.
+      if (col == 0) {
+        status = (ls == LNSRLB_WXTOL)
+                     ? SDSGE_OPTIM_OK
+                     : ((ls == 0) ? SDSGE_OPTIM_ELINESEARCH : ls);
+        goto done;
+      }
       col = 0;
       head = 0;
       theta = 1.0;
       iupdat = 0;
       updatd = 0;
       continue;
-    }
-
-    iter++;
-
-    // Compute the infinity norm of the projected (-)gradient.
-    projgr(n, l, u, nbd, x, g, &sbgnrm);
-
-    if (opt->maxiter > 0 && iter >= opt->maxiter) {
-      status = SDSGE_OPTIM_EMAXITER;
-      goto done;
-    } else if (opt->maxfun > 0 && nfev > opt->maxfun) {
-      status = SDSGE_OPTIM_EMAXFUN;
-      goto done;
-    }
-
-    // Test for termination.
-    if (sbgnrm <= pgtol) {
-      goto done;
-    }
-    ddum = fmax(fmax(fabs(fold), fabs(f)), 1.0);
-    if ((fold - f) <= tol * ddum) {
-      goto done;
     }
 
     // Compute d=newx-oldx, r=newg-oldg, rr=y'y and dr=y's.
@@ -1731,8 +1768,13 @@ int lnsrlb(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *l, f64 *u,
   //
   //     On entry x, g, and f are the current iterate, which is kept in t,
   //       r, and fold. On a return of 1, x, g, and f are at the accepted
-  //       step. A return of 0 means d is not a descent direction or maxls
-  //       trial steps were rejected; the caller restores x, g, and f.
+  //       step: strong Wolfe convergence, or stp = stpmax with sufficient
+  //       decrease. A return of 0 means d is not a descent direction or
+  //       maxls trial steps were rejected; the caller restores x, g, and f.
+  //       A stalled search (stpmin, xtol, or rounding errors) returns its
+  //       SDSGE_OPTIM_W* code with x, g, and f at the last trial step.
+  //       A trial with a non-finite f or gradient counts toward maxls and is
+  //       halved toward the best step without entering dcstep.
   //
   //     dcsrch finds a step that satisfies a sufficient decrease
   //     condition and a curvature condition.
@@ -1760,8 +1802,7 @@ int lnsrlb(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *l, f64 *u,
   //     both conditions.
   //
   //     If no step can be found that satisfies both conditions, then
-  //     the search ends with a warning, which accepts the step. In this
-  //     case stp only satisfies the sufficient decrease condition.
+  //     the search ends with a warning.
   //
   //     Subprograms called:
   //
@@ -1870,6 +1911,7 @@ int lnsrlb(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *l, f64 *u,
   f64 gy = ginit;
   f64 stmin = 0.0;
   f64 stmax = *stp + xtrapu * (*stp);
+  f64 stpbad = INFINITY;
   f64 ftest, fm, fxm, fym, gm, gxm, gym;
 
   for (i64 iback = 0;; iback++) {
@@ -1893,7 +1935,15 @@ int lnsrlb(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *l, f64 *u,
       // 41
     }
 
-    *f = lbfgsb_fg(obj, obj_ctx, n, x, fd_step, g, nfev);
+    if (!lbfgsb_fg(obj, obj_ctx, n, x, l, u, nbd, fd_step, f, g, nfev)) {
+      // dcstep cannot interpolate a non-finite trial; halve the step toward
+      // stx and keep later trials below the rejected one.
+      if (*stp > stx) {
+        stpbad = fmin(stpbad, *stp);
+      }
+      *stp = stx + 0.5 * (*stp - stx);
+      continue;
+    }
     *gd = sdsge_shim_ddot(&n, g, &one_int, d, &one_int);
 
     // If psi(stp) <= 0 and f'(stp) >= 0 for some step, then the algorithm
@@ -1903,14 +1953,22 @@ int lnsrlb(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *l, f64 *u,
       stage = 2;
     }
 
-    // Accept the step on a warning (rounding errors, xtol, stpmax, stpmin)
-    // or on convergence.
-    if (((brackt) && ((*stp <= stmin) || (*stp >= stmax))) ||
-        ((brackt) && ((stmax - stmin) <= xtol * stmax)) ||
-        ((*stp == stpmax) && (*f <= ftest) && (*gd <= gtest)) ||
-        ((*stp == stpmin) && ((*f > ftest) || (*gd >= gtest))) ||
-        ((*f <= ftest) && (fabs(*gd) <= gtol * (-ginit)))) {
+    // Exit tests in dcsrch's precedence: convergence, stpmin, stpmax, xtol,
+    // and rounding errors.
+    if ((*f <= ftest) && (fabs(*gd) <= gtol * (-ginit))) {
       return 1;
+    }
+    if ((*stp == stpmin) && ((*f > ftest) || (*gd >= gtest))) {
+      return SDSGE_OPTIM_WSTPMIN;
+    }
+    if ((*stp == stpmax) && (*f <= ftest) && (*gd <= gtest)) {
+      return 1;
+    }
+    if ((brackt) && ((stmax - stmin) <= xtol * stmax)) {
+      return LNSRLB_WXTOL;
+    }
+    if ((brackt) && ((*stp <= stmin) || (*stp >= stmax))) {
+      return SDSGE_OPTIM_WROUNDING;
     }
 
     // A modified function is used to predict the step during the first stage
@@ -1963,6 +2021,9 @@ int lnsrlb(sdsge_objective_fn obj, void *obj_ctx, i64 n, f64 *l, f64 *u,
     // Force the step to be within the bounds stpmax and stpmin.
     *stp = fmax(*stp, stpmin);
     *stp = fmin(*stp, stpmax);
+    if (*stp >= stpbad) {
+      *stp = stx + 0.5 * (stpbad - stx);
+    }
 
     // If further progress is not possible, let stp be the best point obtained
     // during the search.

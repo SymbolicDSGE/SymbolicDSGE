@@ -47,5 +47,8 @@ typedef struct {
 #define SDSGE_OPTIM_EMAXITER -1701
 #define SDSGE_OPTIM_EMAXFUN -1702
 #define SDSGE_OPTIM_ELINESEARCH -1703
-
+#define SDSGE_OPTIM_EINFEASIBLE -1704
+/*L-BFGS-B warnings that can be terminal. Returned as status like errors. */
+#define SDSGE_OPTIM_WROUNDING -1705
+#define SDSGE_OPTIM_WSTPMIN -1707
 #endif /* SDSGE_OPTIM_H */
