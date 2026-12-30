@@ -297,7 +297,6 @@ cdef void _alloc_block(sdsge_obj_ctx *ctx, int filter_mode,
     cdef int64_t[::1] ib = _held(np.empty(bsz.n_int, np.int64), hold)
     sdsge_obj_ctx_bind(ctx, filter_mode, opt, &fb[0], &ib[0])
     sdsge_init_params(b.params, b.pmap.base_params, <int64_t>sol.n_par)
-    b.bk_violations = 0
 
 
 # --- argument checks ---------------------------------------------------------
@@ -405,7 +404,6 @@ cdef object _do_eval(void *ctxp, int filter_mode, object theta,
     cdef sdsge_obj_common *b = <sdsge_obj_common*>ctxp
     cdef double[::1] th = np.ascontiguousarray(theta, dtype=np.float64)
     b.prior.include_logjac = <int>jacobian
-    b.bk_violations = 0
     cdef sdsge_objective_fn fn = sdsge_select_objective(
         0, <int>has_prior, filter_mode)
     cdef double out
@@ -479,7 +477,6 @@ def run_estimation(
         "fun": res.base.fun,
         "nfev": int(res.base.nfev),
         "nit": int(res.base.nit),
-        "bk_violations": int(b.bk_violations),
         "logprior": float(lpr),
         "vcov": vcov if compute_cov else None,
         "status": int(res.base.status),
@@ -650,14 +647,12 @@ def run_mcmc(
         accb = np.empty(n_chains, dtype=np.int64)
         accs = np.empty(n_chains, dtype=np.int64)
         nstep = np.empty(n_chains, dtype=np.int64)
-        bk = np.empty(n_chains, dtype=np.int64)
         tburn = np.empty(n_chains, dtype=np.float64)
         tsamp = np.empty(n_chains, dtype=np.float64)
         for i in range(n_chains):
             accb[i] = outs[i].accepted_burn_in
             accs[i] = outs[i].accepted_in_sample
             nstep[i] = outs[i].total_steps
-            bk[i] = outs[i].bk_violations
             tburn[i] = outs[i].burn_in_t
             tsamp[i] = outs[i].in_sample_t
 
@@ -668,7 +663,6 @@ def run_mcmc(
             "accepted_burn_in": accb,
             "accepted_in_sample": accs,
             "total_steps": nstep,
-            "bk_violations": bk,
             "init_t": init_t,
             "wall_t": wall_t,
             "burn_in_t": tburn,

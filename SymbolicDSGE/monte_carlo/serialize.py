@@ -200,7 +200,6 @@ def _serialize_estimation_result(
         "logpost": result.logpost,
         "nfev": result.nfev,
         "nit": result.nit,
-        "bk_violations": result.bk_violations,
         "cov_status": result._raw_cov_status,
         "retained_reps": result.retained_reps,
     }

@@ -53,7 +53,6 @@ typedef struct {
   // Step count
   i64 total_steps;
   // Errors
-  i64 bk_violations;
   i64 status; /* ERROR CODE */
 
   // Timing

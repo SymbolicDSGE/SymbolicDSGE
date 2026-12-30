@@ -157,8 +157,7 @@ class EstimDTO(NamedTuple):
 
     Runtime addresses arrive as ``int`` (cfunc ``.address``). The scratch fields
     on the C struct (``params``, ``Q``, ``R``, ``corr_q``, ``corr_r``,
-    ``std_q``, ``std_r``) and the ``bk_violations`` output are composer-owned
-    and omitted here.
+    ``std_q``, ``std_r``) are composer-owned and omitted here.
     """
 
     solve_ctx: SolveDTO
@@ -222,7 +221,7 @@ def r_is_constant(
 #     ``params``, linear ``C``/``d``) have no Python source; the composer
 #     allocates them from ``dims`` and they are intentionally absent from these
 #     DTOs.
-#   * Native outputs (``bk_violations``, the result struct) are absent too.
+#   * Native outputs (the result struct) are absent too.
 # ---------------------------------------------------------------------------
 
 
@@ -411,8 +410,7 @@ def estim_context(
     its roles name. Runtime addresses: ``residual`` from the objective cfunc,
     ``bc_residual`` only for the unscented (second-order) path, ``meas``/``jac``
     off the prepared run. ``ss_seed`` is resolved to canonical variable order by
-    the solver's authority. Scratch buffers and the ``bk_violations`` output are
-    the composer's job, not here.
+    the solver's authority.
     """
     calib_index = build_calib_index(compiled)
 

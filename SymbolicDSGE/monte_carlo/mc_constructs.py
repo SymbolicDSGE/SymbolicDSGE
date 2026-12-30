@@ -857,8 +857,6 @@ class MCEstimationResult:
         Number of function evaluations for each replication, shape ``(n_retained,)``.
     nit : NDI
         Number of iterations for each replication, shape ``(n_retained,)``.
-    bk_violations : NDI
-        Number of Blanchard-Kahn violations for each replication, shape ``(n_retained,)``.
     se : NDF
         Standard errors of the estimated parameters, shape ``(n_retained, n_params)``.
     cov_status
@@ -878,7 +876,6 @@ class MCEstimationResult:
     nfev: NDI
     nit: NDI
 
-    bk_violations: NDI
     _raw_cov_status: NDI
     _optimizer_config: Mapping[str, Any]
 

@@ -706,7 +706,6 @@ def _load_mc_estimation(
         logpost=fget("logpost", (n,)),
         nfev=iget("nfev"),
         nit=iget("nit"),
-        bk_violations=iget("bk_violations"),
         _raw_cov_status=iget("cov_status"),
         _optimizer_config=meta["optimizer_config"],
     )

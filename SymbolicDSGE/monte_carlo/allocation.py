@@ -955,6 +955,5 @@ def _resolve_estimation_fields(
         "nfev": _field((), int64),
         "nit": _field((), int64),
         "cov_status": _field((), int64),
-        "bk_violations": _field((), int64),
     }
     return fields, o.estimation_output_offsets(n_theta)

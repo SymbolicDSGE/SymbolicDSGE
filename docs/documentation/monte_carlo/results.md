@@ -176,7 +176,6 @@ class MCEstimationResult(
     logpost: ndarray,
     nfev: ndarray,
     nit: ndarray,
-    bk_violations: ndarray,
     _raw_cov_status: ndarray,
     _optimizer_config: Mapping[str, Any],
 )
@@ -202,7 +201,6 @@ __Fields and Properties:__
 | logpost | `ndarray` | Log posterior at the estimate. Shape `(n_retained,)`. |
 | nfev | `ndarray` | Objective evaluations per replication. Shape `(n_retained,)`. |
 | nit | `ndarray` | Optimizer iterations per replication. Shape `(n_retained,)`. |
-| bk_violations | `ndarray` | Blanchard-Kahn violations the optimizer met per replication. Shape `(n_retained,)`. |
 | `summary()` | `pandas.DataFrame` | One row per parameter: `mean`, `std`, `mcse`, `se`. |
 | `intervals(confidence_level=0.95, t_interval=False)` | `pandas.DataFrame` | Bounds for `mean`, indexed by `(parameter, quantity)`. |
 | `replication(idx)` | `MLEResult \| MAPResult` | One retained replication's estimation output as a single-run result. |

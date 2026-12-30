@@ -55,7 +55,6 @@ int sdsge_mc_estim_runner(const i64 rep_idx, f64 *SDSGE_RESTRICT float_in_work,
   int_out[0] = res.base.nfev;
   int_out[ooff.ioffset[0]] = res.base.nit;
   int_out[ooff.ioffset[1]] = res.cov_status;
-  int_out[ooff.ioffset[2]] = b->bk_violations;
 
   float_out[ooff.foffset[1]] = -res.base.fun;
   float_out[ooff.foffset[2]] =

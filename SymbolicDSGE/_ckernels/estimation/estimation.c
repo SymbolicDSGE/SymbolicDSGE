@@ -303,10 +303,6 @@ f64 sdsge_obj_linear(sdsge_linear_ctx *ctx, const f64 *SDSGE_RESTRICT theta,
   sdsge_fill_at_theta(b, theta);
   const int solve_rc =
       sdsge_solve1_run(&ctx->solve_ctx, out, b->arena, b->iarena);
-  if (solve_rc == SDSGE_SOLVE_BK) {
-    b->bk_violations++;
-    return -INFINITY;
-  }
   if (solve_rc != SDSGE_SOLVE_OK) {
     return -INFINITY;
   }
@@ -341,10 +337,6 @@ f64 sdsge_obj_extended(sdsge_extended_ctx *ctx, const f64 *SDSGE_RESTRICT theta,
   sdsge_fill_at_theta(b, theta);
   const int solve_rc =
       sdsge_solve1_run(&ctx->solve_ctx, out, b->arena, b->iarena);
-  if (solve_rc == SDSGE_SOLVE_BK) {
-    b->bk_violations++;
-    return -INFINITY;
-  }
   if (solve_rc != SDSGE_SOLVE_OK) {
     return -INFINITY;
   }
@@ -378,11 +370,6 @@ f64 sdsge_obj_unscented(sdsge_unscented_ctx *ctx,
 
   sdsge_fill_at_theta(b, theta);
   const int rc = sdsge_solve2_run(s, out1, out2, b->arena, b->iarena);
-
-  if (rc == SDSGE_SOLVE_BK) {
-    b->bk_violations++;
-    return -INFINITY;
-  }
   if (rc != SDSGE_SOLVE_OK) {
     return -INFINITY;
   }

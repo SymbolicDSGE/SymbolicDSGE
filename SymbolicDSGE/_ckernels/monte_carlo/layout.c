@@ -682,7 +682,7 @@ arena_size sdsge_mc_estim_step_input_arena_size(
 }
 
 arena_offset sdsge_mc_estim_step_output_arena_offset(i64 n_theta) {
-  arena_offset off = make_offset(4, 4);
+  arena_offset off = make_offset(4, 3);
 
   off.foffset[0] = n_theta;                            // params
   off.foffset[1] = off.foffset[0] + n_theta * n_theta; // vcov
@@ -692,7 +692,6 @@ arena_offset sdsge_mc_estim_step_output_arena_offset(i64 n_theta) {
   off.ioffset[0] = 1;                  // nfev
   off.ioffset[1] = off.ioffset[0] + 1; // nit
   off.ioffset[2] = off.ioffset[1] + 1; // cov_status
-  off.ioffset[3] = off.ioffset[2] + 1; // bk_violations
 
   return off;
 }
