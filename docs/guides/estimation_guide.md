@@ -134,8 +134,7 @@ res = est.mcmc(
 4. Seed the draws for reproducibility. If `None`, the draws are not seeded.
 
 ```text
-MCMC sampling concluded in 5.78 seconds with 19034.66 iterations per second.
-[Estimator:mcmc] BK stability warnings encountered during search: 0
+MCMC sampling concluded in 3.39 seconds with 32488.26 iterations per second.
 ```
 
 ???+ note "Filter Selection"
@@ -147,51 +146,50 @@ MCMC sampling concluded in 5.78 seconds with 19034.66 iterations per second.
 
 ## Inspecting the Results
 
-The estimation will return a `MCMCResult`, `MLEResult`, or `MAPResult` depending on the specified method. Alongside other metadata, these objects report:
-
-- Order of parameters in the sample array(s)
-- Each sample drawn (if multiple are drawn)
-- Log posterior of each retained sample
-
-The `MCMCResult` case will be expanded here, but you can refer to the [`Estimation Results`](../documentation/estimation/Results.md) reference page to find out exactly what is available in each result type.
+The estimation will return a `MCMCResult`, `MLEResult`, or `MAPResult` depending on the specified method. `MCMCResult.summary()` is used to lay out the results in this guide, but you can refer to the [`Estimation Results`](../documentation/estimation/Results.md) page to find out exactly what is available in each result type.
 
 ```python
-point = res.posterior_point("mean", digits=3)  # (1)!
-ess = res.ess  # (2)!
-ess_ps = res.ess_per_second  # (3)!
-mcse = res.mcse  # (4)!
-hpd = res.hpd_intervals(alpha=0.05, digits=3)  # (5)!
-
-# Summary containing above statistics
 print(res.summary(alpha=0.05, digits=3))
 ```
 
-1. `posterior_point` reduces the posterior distribution to a single point estimate.
-`mean` is the posterior mean and the default. `map` is the empirical MAP estimate (the log-posterior maximizing point in the sample), and `last` is the last sample drawn.
-2. `ess` is the Effective Sample Size (ESS), it is a autocorrelation based measure of how many draws in a sample provided unique information. The figures are calculated for retained draws.
-3. `ess_per_second` is the `ess` divided by the post-warmup runtime of the MCMC kernel. It measures the efficiency of the sampler, tweaking the sampler's hyperparameters to optimize for `ess` or `ess_per_second` is generally advisable.
-4. `mcse` is the Monte Carlo Standard Error (MCSE), it is the monte carlo equivalent of the standard errors and defines the uncertainty around the mean of the posterior distribution. Alternatively `mcse_quantile(q)` is a MCSE approximation for the unceertaintyaround the `q`-th empirical quantile of the posterior distribution.
-5. Highest Posterior Density (HPD) intervals are similar to confidence intervals, but calculate the region of highest density in the posterior distribution. For example, the 95% HPD interval (`alpha=0.05`) is the smallest interval containing 95% of the posterior mass.
-
 ```text
-              mean    std       ess  ess_per_second   mcse     hpd (α=0.05)
-beta         0.970  0.012  1080.967         207.665  0.000   (0.946, 0.991)
-rho_r        0.821  0.024   609.137         117.021  0.001   (0.775, 0.867)
-rho_g        0.879  0.022   773.308         148.560  0.001    (0.837, 0.92)
-rho_z        0.857  0.027   849.221         163.144  0.001   (0.801, 0.903)
-psi_pi       3.128  0.514   748.122         143.722  0.019    (2.14, 4.165)
-psi_x        0.335  0.107  1129.949         217.075  0.003   (0.147, 0.549)
-kappa        0.476  0.091   962.902         184.983  0.003     (0.31, 0.66)
-tau_inv      1.158  0.373   611.165         117.411  0.015   (0.497, 1.915)
-rho_gz       0.095  0.433   851.219         163.528  0.015  (-0.694, 0.871)
-rho_gr      -0.089  0.351   787.493         151.285  0.013  (-0.751, 0.558)
-rho_zr       0.093  0.390  1232.472         236.771  0.011  (-0.636, 0.815)
-meas_rho_ir -0.124  0.429  1155.338         221.952  0.013  (-0.886, 0.672)
-sig_r        0.093  0.037   420.354          80.754  0.002   (0.025, 0.164)
-sig_g        0.201  0.067   540.395         103.815  0.003   (0.071, 0.335)
-sig_z        0.647  0.102   927.601         178.202  0.003   (0.461, 0.856)
-meas_infl    1.194  0.205   171.195          32.888  0.016   (0.716, 1.529)
-meas_rate    0.045  0.033  1324.665         254.482  0.001     (0.0, 0.106)
+              mean    std     R̂  bulk ess  tail ess    ESS/s   mcse  \
+beta         0.970  0.012  1.003  1433.323  1910.135  463.728  0.000
+rho_r        0.821  0.025  1.002   469.812   413.274  147.724  0.001
+rho_g        0.880  0.021  1.000  1069.303  1257.277  300.650  0.001
+rho_z        0.858  0.027  1.003  1083.234  1925.572  324.343  0.001
+psi_pi       3.099  0.507  1.001   485.072   562.779  146.953  0.023
+psi_x        0.334  0.111  1.002  1248.567  2288.645  388.414  0.003
+kappa        0.477  0.094  1.000   532.527   792.178  138.751  0.004
+tau_inv      1.151  0.365  1.000   360.867   932.337  109.930  0.019
+rho_gz       0.084  0.434  1.000  1241.521  1997.184  377.501  0.012
+rho_gr      -0.078  0.346  1.002   773.017  1702.789  230.858  0.012
+rho_zr       0.078  0.404  1.001  1156.133  2093.944  356.481  0.012
+meas_rho_ir -0.129  0.437  1.004   835.240  1155.312  251.286  0.015
+sig_r        0.091  0.040  1.003   261.446   349.356   72.933  0.003
+sig_g        0.198  0.063  1.001   668.386   839.391  207.016  0.002
+sig_z        0.643  0.102  1.001  1373.853  2837.777  409.711  0.003
+meas_infl    1.188  0.214  1.002   202.130   104.727   34.829  0.020
+meas_rate    0.043  0.032  1.006   540.765   403.362  290.490  0.001
+
+               hpd (α=0.050)
+beta          (0.945, 0.991)
+rho_r         (0.773, 0.869)
+rho_g         (0.837, 0.917)
+rho_z         (0.803, 0.908)
+psi_pi         (2.168, 4.16)
+psi_x         (0.135, 0.553)
+kappa         (0.301, 0.664)
+tau_inv       (0.473, 1.849)
+rho_gz       (-0.681, 0.873)
+rho_gr        (-0.74, 0.557)
+rho_zr       (-0.674, 0.803)
+meas_rho_ir    (-0.908, 0.7)
+sig_r         (0.018, 0.167)
+sig_g         (0.081, 0.318)
+sig_z         (0.452, 0.844)
+meas_infl     (0.639, 1.509)
+meas_rate       (0.0, 0.105)
 ```
 
 ## Other Fit Diagnostics (MCMC)

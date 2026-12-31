@@ -103,7 +103,6 @@ typedef struct {
   i64 *iarena;
   f64 *work; /* Optimizer and SE/vcov workspace */
   i64 *iwork;
-  i64 bk_violations;
 } sdsge_obj_common;
 
 /* Linear-filter objective context. */

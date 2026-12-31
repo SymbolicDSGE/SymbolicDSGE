@@ -303,11 +303,6 @@ class Estimator:
         )
         return logpost(ctx, theta)
 
-    def _report_search_warning_count(self, kind: str, n_err: int) -> None:
-        print(
-            f"[Estimator:{kind}] BK stability warnings encountered during search: {n_err}"
-        )
-
     def _pack_opt_result(
         self,
         kind: str,
@@ -403,7 +398,6 @@ class Estimator:
                 "cov_fd_absolute_floor": cov_fd_absolute_floor,
             },
         )
-        self._report_search_warning_count(routine, res["bk_violations"])
         return out
 
     def mle(
@@ -639,7 +633,6 @@ class Estimator:
         print(
             f"MCMC sampling concluded in {elapsed:.2f} seconds with {float(total_steps / elapsed):.2f} iterations per second."
         )
-        self._report_search_warning_count("mcmc", out["bk_violations"])
 
         sampler_config = {
             "n_chains": int(n_chains),

@@ -7,7 +7,6 @@
 #include "estimation.h"
 #include "../_common/sdsge_common.h"
 #include "../_common/sdsge_complex.h"
-#include "../core/klein_classify.h"
 #include "../core/klein_solve.h"
 #include "../kalman/extended.h"
 #include "../kalman/kalman.h"
@@ -29,12 +28,8 @@
 #include "../_common/sdsge_common.h" /* arena_size, sdsge_max_arena, add_arena,
                                         max_i64, max_f64 */
 
-/* sdsge_classify outcomes. */
 #define SDSGE_SOLVE_OK 0
-#define SDSGE_SOLVE_BK                                                         \
-  1 /* stab != 0 or QZ breakdown; caller counts a BK violation */
-#define SDSGE_SOLVE_INFEASIBLE                                                 \
-  2 /* the draw has no solution to filter; sentinel, not a BK count */
+#define SDSGE_SOLVE_ERR 1 /* Solve error sentinel */
 
 void sdsge_lk_max_dims(const sdsge_cov_spec *qspec, const sdsge_cov_spec *rspec,
                        i64 *lmax, i64 *kmax) {
@@ -170,25 +165,14 @@ static inline void sdsge_fill_at_theta(sdsge_obj_common *base,
   sdsge_scatter_block_corr(base, &base->r);
 }
 
-/* Estimation's reading of a core solve verdict: every way the pencil half can
- * fail leaves f/p/stab unusable, and so does a nonzero stab, so all of them
- * reject the draw as a Blanchard-Kahn violation. A missing steady state, an
- * allocation failure and a second-order breakdown make the draw infeasible
- * rather than indeterminate, so none of them are counted as violations. */
+/* Classification treats bk violations through `stab` as a solve error. All
+ * other non-zero returns need no special handling since downstream code checks
+ * equality against zero. */
 static inline int sdsge_classify(const i64 rc, const i64 stab) {
-  switch (rc) {
-  case SDSGE_KLEIN_SOLVE_OK:
-    return (stab != 0) ? SDSGE_SOLVE_BK : SDSGE_SOLVE_OK;
-  case SDSGE_KLEIN_SOLVE_QZ:
-  case SDSGE_KLEIN_SOLVE_SHOCK_SINGULAR:
-  case SDSGE_KLEIN_SOLVE_NO_STATES:
-  case SDSGE_KLEIN_RANK_FAIL:
-  case SDSGE_KLEIN_INFINITE_ROOT:
-  case SDSGE_KLEIN_NO_STABLE_SOLUTION:
-    return SDSGE_SOLVE_BK;
-  default:
-    return SDSGE_SOLVE_INFEASIBLE;
+  if (rc == SDSGE_KLEIN_SOLVE_OK) {
+    return (stab != 0) ? SDSGE_SOLVE_ERR : SDSGE_SOLVE_OK;
   }
+  return rc;
 }
 
 static inline int sdsge_solve1_run(klein_spec *sp, sdsge_solve1 *out,
@@ -303,10 +287,6 @@ f64 sdsge_obj_linear(sdsge_linear_ctx *ctx, const f64 *SDSGE_RESTRICT theta,
   sdsge_fill_at_theta(b, theta);
   const int solve_rc =
       sdsge_solve1_run(&ctx->solve_ctx, out, b->arena, b->iarena);
-  if (solve_rc == SDSGE_SOLVE_BK) {
-    b->bk_violations++;
-    return -INFINITY;
-  }
   if (solve_rc != SDSGE_SOLVE_OK) {
     return -INFINITY;
   }
@@ -341,10 +321,6 @@ f64 sdsge_obj_extended(sdsge_extended_ctx *ctx, const f64 *SDSGE_RESTRICT theta,
   sdsge_fill_at_theta(b, theta);
   const int solve_rc =
       sdsge_solve1_run(&ctx->solve_ctx, out, b->arena, b->iarena);
-  if (solve_rc == SDSGE_SOLVE_BK) {
-    b->bk_violations++;
-    return -INFINITY;
-  }
   if (solve_rc != SDSGE_SOLVE_OK) {
     return -INFINITY;
   }
@@ -378,11 +354,6 @@ f64 sdsge_obj_unscented(sdsge_unscented_ctx *ctx,
 
   sdsge_fill_at_theta(b, theta);
   const int rc = sdsge_solve2_run(s, out1, out2, b->arena, b->iarena);
-
-  if (rc == SDSGE_SOLVE_BK) {
-    b->bk_violations++;
-    return -INFINITY;
-  }
   if (rc != SDSGE_SOLVE_OK) {
     return -INFINITY;
   }

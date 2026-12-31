@@ -295,20 +295,6 @@ def test_estimator_make_prior_utility():
     assert isinstance(prior, Prior)
 
 
-def test_estimation_reports_warning_count_once(post82_estimator, capsys):
-    est = post82_estimator()
-    _ = est.mle(
-        theta0=_POST82_START,
-        bounds=_POST82_BOUNDS,
-    )
-    lines = [
-        ln
-        for ln in capsys.readouterr().out.splitlines()
-        if "BK stability warnings encountered" in ln
-    ]
-    assert len(lines) == 1
-
-
 def test_forward_map_applies_the_prior_transform(solved_post82, role_context):
     prior = make_prior(
         distribution="log_normal",

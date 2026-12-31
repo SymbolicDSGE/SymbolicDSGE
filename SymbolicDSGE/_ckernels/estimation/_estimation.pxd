@@ -182,7 +182,6 @@ cdef extern from "estimation.h":
         int64_t *iarena
         double *work
         int64_t *iwork
-        int64_t bk_violations
 
     ctypedef struct sdsge_linear_ctx:
         sdsge_obj_common base
@@ -282,7 +281,6 @@ cdef extern from "mcmc.h":
         int64_t accepted_burn_in
         int64_t accepted_in_sample
         int64_t total_steps
-        int64_t bk_violations
         int64_t status
         double burn_in_t
         double in_sample_t

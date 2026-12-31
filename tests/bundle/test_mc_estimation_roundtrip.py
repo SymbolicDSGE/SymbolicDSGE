@@ -51,7 +51,6 @@ _ARRAYS = (
     "logprior",
     "nfev",
     "nit",
-    "bk_violations",
     "retained_reps",
     "_raw_cov_status",
 )

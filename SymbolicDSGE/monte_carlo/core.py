@@ -688,7 +688,6 @@ def _compile_estimations(
             logprior=_read_float_field(arena, layout, "logprior", n_retained),
             nfev=ints[:, layout["nfev"].offset],
             nit=ints[:, layout["nit"].offset],
-            bk_violations=ints[:, layout["bk_violations"].offset],
             _raw_cov_status=ints[:, layout["cov_status"].offset],
             _optimizer_config=estimation_optimizer_config(step),
         )

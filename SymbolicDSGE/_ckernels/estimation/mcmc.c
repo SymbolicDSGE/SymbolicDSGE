@@ -134,7 +134,6 @@ static void sdsge_mcmc_init_out(sdsge_mcmc_result *out,
   out->accepted_in_sample = 0;
   out->burn_in_t = 0.0;
   out->in_sample_t = 0.0;
-  out->bk_violations = 0;
   out->status = SDSGE_MCMC_OK;
 }
 
@@ -307,7 +306,6 @@ static void sdsge_mcmc_kernel(
   out->accepted_in_sample = accepted - accepted_burn_in;
   out->burn_in_t = burn_cp - start_cp;
   out->in_sample_t = halt_cp - burn_cp;
-  out->bk_violations = cb->bk_violations;
 }
 
 arena_size sdsge_chain_arena_size(i64 d, const void *obj_ctx) {
