@@ -146,31 +146,11 @@ MCMC sampling concluded in 3.39 seconds with 32488.26 iterations per second.
 
 ## Inspecting the Results
 
-The estimation will return a `MCMCResult`, `MLEResult`, or `MAPResult` depending on the specified method. Alongside other metadata, these objects report:
-
-- Order of parameters in the sample array(s)
-- Each sample drawn (if multiple are drawn)
-- Log posterior of each retained sample
-
-The `MCMCResult` case will be expanded here, but you can refer to the [`Estimation Results`](../documentation/estimation/Results.md) reference page to find out exactly what is available in each result type.
+The estimation will return a `MCMCResult`, `MLEResult`, or `MAPResult` depending on the specified method. `MCMCResult.summary()` is used to lay out the results in this guide, but you can refer to the [`Estimation Results`](../documentation/estimation/Results.md) to find out exactly what is available in each result type.
 
 ```python
-point = res.posterior_point("mean", digits=3)  # (1)!
-ess = res.ess  # (2)!
-ess_ps = res.ess_per_second  # (3)!
-mcse = res.mcse  # (4)!
-hpd = res.hpd_intervals(alpha=0.05, digits=3)  # (5)!
-
-# Summary containing above statistics
 print(res.summary(alpha=0.05, digits=3))
 ```
-
-1. `posterior_point` reduces the posterior distribution to a single point estimate.
-`mean` is the posterior mean and the default. `map` is the empirical MAP estimate (the log-posterior maximizing point in the sample), and `last` is the last sample drawn.
-2. `ess` is the Effective Sample Size (ESS), it is a autocorrelation based measure of how many draws in a sample provided unique information. The figures are calculated for retained draws.
-3. `ess_per_second` is the `ess` divided by the post-warmup runtime of the MCMC kernel. It measures the efficiency of the sampler, tweaking the sampler's hyperparameters to optimize for `ess` or `ess_per_second` is generally advisable.
-4. `mcse` is the Monte Carlo Standard Error (MCSE), it is the monte carlo equivalent of the standard errors and defines the uncertainty around the mean of the posterior distribution. Alternatively `mcse_quantile(q)` is a MCSE approximation for the unceertaintyaround the `q`-th empirical quantile of the posterior distribution.
-5. Highest Posterior Density (HPD) intervals are similar to confidence intervals, but calculate the region of highest density in the posterior distribution. For example, the 95% HPD interval (`alpha=0.05`) is the smallest interval containing 95% of the posterior mass.
 
 ```text
               mean    std     R̂  bulk ess  tail ess    ESS/s   mcse  \
