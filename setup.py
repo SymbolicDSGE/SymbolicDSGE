@@ -177,19 +177,13 @@ def _compile_args() -> list[str]:
     ]
 
     if os.name == "nt":
-        if os.environ.get("SDSGE_TOOLCHAIN", "").lower() == "clang-cl":
-            # clang-cl emits LLVM bitcode; lld-link consumes it and runs the
-            # ThinLTO phase directly, without MSVC's /GL or /LTCG flags.
-            flags.append("-flto=thin")
+        flags.append("-flto=thin")
         return ["/clang:" + flag for flag in flags]
     return flags
 
 
 def _clang_cl_lib_dir() -> str | None:
     """Return the LLVM library directory used by the clang-cl OpenMP runtime."""
-    if os.name != "nt" or os.environ.get("SDSGE_TOOLCHAIN", "").lower() != "clang-cl":
-        return None
-
     clang_cl = shutil.which("clang-cl.exe")
     if clang_cl is None:
         return None
@@ -201,9 +195,6 @@ def _clang_cl_lib_dir() -> str | None:
 
 def _clang_cl_runtime_dll() -> str | None:
     """Return the OpenMP DLL used by an in-place clang-cl build."""
-    if os.name != "nt" or os.environ.get("SDSGE_TOOLCHAIN", "").lower() != "clang-cl":
-        return None
-
     clang_cl = shutil.which("clang-cl.exe")
     if clang_cl is None:
         return None
@@ -275,7 +266,7 @@ class SDSGEBuildExt(build_ext):
     def run(self) -> None:
         super().run()
 
-        if not self.inplace:
+        if not self.inplace or os.name != "nt":
             return
         libomp_dll = _clang_cl_runtime_dll()
         if libomp_dll is None:
@@ -290,7 +281,6 @@ class SDSGEBuildExt(build_ext):
                 shutil.copy2(libomp_dll, os.path.join(*parts[:-1]))
 
     def build_extensions(self) -> None:
-        toolchain = os.environ.get("SDSGE_TOOLCHAIN", "").lower()
         lib_args = _compile_args()
 
         if self.compiler.compiler_type == "msvc" and not getattr(
@@ -300,8 +290,8 @@ class SDSGEBuildExt(build_ext):
             # compile() would otherwise run it lazily from racing threads.
             self.compiler.initialize()
 
-        if toolchain:
-            self._use_clang_cl(toolchain)
+        if os.name == "nt":
+            self._use_clang_cl()
         elif self.compiler.compiler_type == "unix":
             lto_flags, archiver = _unix_lto_toolchain(self.compiler.compiler_so[0])
             self.compiler.set_executables(archiver=[archiver, "-crs"], ranlib=None)
@@ -356,13 +346,8 @@ class SDSGEBuildExt(build_ext):
             for future in [executor.submit(build, *lib) for lib in libraries]:
                 future.result()
 
-    def _use_clang_cl(self, toolchain: str) -> None:
-        """Opt into clang-cl while retaining setuptools' MSVC ABI backend."""
-        if toolchain != "clang-cl":
-            raise RuntimeError(
-                "SDSGE_TOOLCHAIN must be 'clang-cl' when set, " f"got {toolchain!r}."
-            )
-
+    def _use_clang_cl(self) -> None:
+        """Swap setuptools' MSVC backend to clang-cl, lld-link, and llvm-lib."""
         if self.compiler.compiler_type != "msvc":
             raise RuntimeError(
                 "clang-cl build expected the MSVC backend, "
@@ -376,7 +361,7 @@ class SDSGEBuildExt(build_ext):
         missing = [name for name, path in tools.items() if path is None]
         if missing:
             raise RuntimeError(
-                "SDSGE_TOOLCHAIN=clang-cl requires " + ", ".join(missing) + " on PATH."
+                "Builds on Windows require " + ", ".join(missing) + " on PATH."
             )
 
         self.compiler.cc = tools["clang-cl.exe"]
@@ -399,7 +384,7 @@ class SDSGEBuildExt(build_ext):
 def _extensions() -> list[Extension]:
     common_sources = _hand_c(_COMMON)
     extra_args = _compile_args()
-    clang_cl_lib_dir = _clang_cl_lib_dir()
+    clang_cl_lib_dir = _clang_cl_lib_dir() if os.name == "nt" else None
 
     extensions: list[Extension] = []
     for pyx in sorted(glob.glob(os.path.join(_CKERNELS, "*", "_*.pyx"))):

@@ -42,7 +42,6 @@ jobs:
     env:
       UV_PYTHON: ${{ github.event_name == 'schedule' && '3.11' || '3.13' }}
       UV_PYTHON_PREFERENCE: only-managed
-      SDSGE_TOOLCHAIN: ${{ matrix.os == 'windows-latest' && 'clang-cl' || '' }}
 
     steps:
       - name: Checkout
