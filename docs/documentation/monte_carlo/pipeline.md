@@ -8,9 +8,9 @@ tags:
 class MCPipeline(*steps: MCStep)
 ```
 
-`MCPipeline` receives `MCStep` objects as arguments and constructs an execution plan (the dependency DAG executed inside every replication). Each step is ordered such that it's sources are availbe as that step executes. The order of specification does not matter, and the constructor will raise when a dependency cycle or otherwise unsatisfiable specification is presented.
+`MCPipeline` receives `MCStep` objects as arguments and constructs an execution plan (the dependency DAG executed inside every replication). Each step is ordered such that its sources are available as that step executes. The order of specification does not matter, and the constructor will raise when a dependency cycle or otherwise unsatisfiable specification is presented.
 
-The pipeline can be though of as a declarative configuration that feeds the native experiment runner, the Python-side only resolves the graph and constructd the context for the native execution engine to consume.
+The pipeline can be thought of as a declarative configuration that feeds the native experiment runner, the Python-side only resolves the graph and constructs the context for the native execution engine to consume.
 
 __Contract:__
 

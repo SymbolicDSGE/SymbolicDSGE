@@ -7,8 +7,8 @@ tags:
 ```python
 add_payload_step(
     name: str,
-    n_retain: int = -1,
     payload: ndarray | Sequence[float] | Sequence[Sequence[float]] | Sequence[Sequence[Sequence[float]]],
+    n_retain: int = -1,
 ) -> MCStep
 ```
 

@@ -34,7 +34,7 @@ __Methods:__
 ```python
 BundleBuilder.add_model(
     name: str,
-    model: SolvedModel | CompiledModel | ModelConfig,
+    model: SolvedModel | ModelConfig,
     *,
     solve_kwargs: Mapping[str, Any] | None = None,   # (2)!
 ) -> BundleBuilder
@@ -47,7 +47,7 @@ Add a model configuration to the bundle.
 | __Name__       |                                                                   __Description__ |
 |:---------------|----------------------------------------------------------------------------------:|
 | name           |              Name of the added model, other members refer to a model by its name. |
-| model          | `ModelConfig` or both model variants that store one. Serialized into YAML format. |
+| model          | `ModelConfig`, or a `SolvedModel` whose config is stored. Serialized into YAML format. |
 | solve_kwargs   |                                  Solve kwargs the loader passes to `solve_model`. |
 
 &nbsp;
