@@ -146,7 +146,7 @@ MCMC sampling concluded in 3.39 seconds with 32488.26 iterations per second.
 
 ## Inspecting the Results
 
-The estimation will return a `MCMCResult`, `MLEResult`, or `MAPResult` depending on the specified method. `MCMCResult.summary()` is used to lay out the results in this guide, but you can refer to the [`Estimation Results`](../documentation/estimation/Results.md) to find out exactly what is available in each result type.
+The estimation will return a `MCMCResult`, `MLEResult`, or `MAPResult` depending on the specified method. `MCMCResult.summary()` is used to lay out the results in this guide, but you can refer to the [`Estimation Results`](../documentation/estimation/Results.md) page to find out exactly what is available in each result type.
 
 ```python
 print(res.summary(alpha=0.05, digits=3))

@@ -29,7 +29,7 @@
                                         max_i64, max_f64 */
 
 #define SDSGE_SOLVE_OK 0
-#define SDSGE_ESOLVE 1 /* Solve error sentinel */
+#define SDSGE_SOLVE_ERR 1 /* Solve error sentinel */
 
 void sdsge_lk_max_dims(const sdsge_cov_spec *qspec, const sdsge_cov_spec *rspec,
                        i64 *lmax, i64 *kmax) {
@@ -170,7 +170,7 @@ static inline void sdsge_fill_at_theta(sdsge_obj_common *base,
  * equality against zero. */
 static inline int sdsge_classify(const i64 rc, const i64 stab) {
   if (rc == SDSGE_KLEIN_SOLVE_OK) {
-    return (stab != 0) ? SDSGE_ESOLVE : SDSGE_SOLVE_OK;
+    return (stab != 0) ? SDSGE_SOLVE_ERR : SDSGE_SOLVE_OK;
   }
   return rc;
 }
