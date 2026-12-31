@@ -1,0 +1,57 @@
+name: Probe 771
+
+on:
+  push:
+    branches:
+      - LinuxAarch64ResidualBug
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      UV_PYTHON: "3.13"
+      UV_PYTHON_PREFERENCE: only-managed
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras --reinstall-package symbolicdsge
+
+      - name: Toolchain
+        run: |
+          ldd --version | head -1
+          gcc --version | head -1
+
+      - name: Probe residual
+        env:
+          NUMBA_DUMP_OPTIMIZED: "1"
+          NUMBA_DUMP_ASSEMBLY: "1"
+        run: uv run python .github/probe_771.py > dump.txt
+
+      - name: Seed test
+        run: uv run pytest -q -rxX tests/core/test_solve_errors.py -k nan_seed
+
+      - name: Upload dumps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-771-${{ matrix.os }}
+          path: dump.txt
+          retention-days: 7
