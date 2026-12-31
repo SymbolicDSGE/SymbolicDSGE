@@ -173,11 +173,6 @@ def test_overflowing_seed_is_infeasible(tmp_path):
     assert "State space:" not in str(exc.value)
 
 
-@pytest.mark.xfail(
-    sys.platform == "linux" and platform.machine() == "aarch64",
-    reason="Linux aarch64 reports SS_NO_CONVERGE. (#771)",
-    strict=False,
-)
 def test_nan_seed_residual_is_infeasible(rbc_multishock_test_model_path):
     # #708: from c = k = 0 the residual turns NaN, which a max-norm skipping NaN
     # measured as zero, reporting a NaN steady state as converged and failing
