@@ -114,7 +114,7 @@ options_.filter_step_ahead = 1;  % (4)!
 
 ```
 
-1. `lik_init=1` is Dynare's filter initalization specifier for `P0`. The [Dynare Manual](https://www.dynare.org/manual/the-model-file.html#lik_init%20=%20INTEGER) recommends `1` for stationary models, which uses the same unconditional covariance calculation SymbolicDSGE executes.
+1. `lik_init=1` is Dynare's filter initialization specifier for `P0`. The [Dynare Manual](https://www.dynare.org/manual/the-model-file.html#lik_init%20=%20INTEGER) recommends `1` for stationary models, which uses the same unconditional covariance calculation SymbolicDSGE executes.
 2. `kalman_algo` chooses the underlying filter implementation the method resolves to, `1` is the linear Gaussian multivariate filter.
 3. Enables the calculation of filtered variables. Corresponds to SymbolicDSGE's `x_filt`
 4. Enables the calculation of predicted variables. Corresponds to SymbolicDSGE's `x_pred`
@@ -527,17 +527,17 @@ The following metrics are reported for each benchmark:
 
 While targeting a small subset of models, the benchmark suggests a coherent performance conclusion.
 SymbolicDSGE prefers hand-written kernels over BLAS where possible; as opposed to Dynare, which uses the BLAS implementation of the underlying MATLAB (or Octave) build.
-At small sizes calling into BLAS can be a noticable portion of a routine's runtime since the actual algebra is very small.
+At small sizes calling into BLAS can be a noticeable portion of a routine's runtime since the actual algebra is very small.
 SymbolicDSGE does not have this overhead, plausibly giving it an advantage for small-to-medium scale models.
 
 Moreover, allocations and memory operations in MATLAB (a dynamically typed language) can be slower than their C counterparts.
 For a smaller model, this also is a considerable portion of the runtime.
 See SymbolicDSGE's Lubik-Schorfheide (2004) runs, the only difference between likelihood-only and full history runs are a set of `memcpy` operations recording the current state in a given iteration.
 This alone doubles the runtime for a Lubik-Schorfheide (2004)-sized model in SymbolicDSGE.
-Again, the memory operations will be less and less noticable as the model sizes increase and linear algebra becomes the dominating factor in the hot path.
+Again, the memory operations will be less and less noticeable as the model sizes increase and linear algebra becomes the dominating factor in the hot path.
 
 Both of the above points are plausible advantages of SymbolicDSGE in smaller models.
-MATLAB's advantages, on the other hand, show up in larger models where highly optimized and potentially mutli-threaded BLAS routines begin to amortize their overhead.
+MATLAB's advantages, on the other hand, show up in larger models where highly optimized and potentially multi-threaded BLAS routines begin to amortize their overhead.
 Smets-Wouters (2007) is the clear example; MATLAB + Dynare at those sizes run 2x faster than SymbolicDSGE.
 While the exact point where BLAS overtakes hand-written C will depend on the system, it is clear that past-medium scale, Dynare should be the library of choice for numerical workflows.
 

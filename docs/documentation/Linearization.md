@@ -32,6 +32,7 @@ __Linearization methods per variable:__
 
 ```python
 class Linearizer(
+    config: ModelConfig,
     compiled: CompiledModel,
     methods: Mapping[str, Literal["log", "level"]] | None = None,
     *,
@@ -43,6 +44,7 @@ __Inputs:__
 
 | __Name__ | __Description__ |
 |:---------|----------------:|
+| config | Model specification. |
 | compiled | Compiled model to linearize. |
 | methods | Method per variable. Omitted variables take `default`. `None` puts every variable on `default`. |
 | default | Method for variables `methods` does not name. |
@@ -81,6 +83,7 @@ __Returns:__
 
 ```python
 linearize_model(
+    config: ModelConfig,
     compiled: CompiledModel,
     methods: Mapping[str, Literal["log", "level"]] | None = None,
     *,
@@ -94,6 +97,7 @@ __Inputs:__
 
 | __Name__ | __Description__ |
 |:---------|----------------:|
+| config | Model specification. |
 | compiled | Compiled model to linearize. |
 | methods | Method per variable. Omitted variables take `default`. `None` puts every variable on `default`. |
 | default | Method for variables `methods` does not name. |

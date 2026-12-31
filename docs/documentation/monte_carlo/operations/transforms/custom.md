@@ -7,8 +7,8 @@ tags:
 ```python
 transform_step(
     name: str,
-    n_retain: int = -1,
     func: Callable[..., Any] | NumbaCustomFunc,
+    n_retain: int = -1,
     *,
     source: str,
     field: str,
@@ -35,8 +35,8 @@ __Inputs:__
 | __Name__ | __Description__ |
 |:---------|----------------:|
 | name | Step name. |
-| n_retain | Number of replications whose output is retained for this step. `-1` retains all replications. It may not exceed `n_rep`. |
 | func | The transform. A `NumbaCustomFunc`, or a plain function wrapped into one. |
+| n_retain | Number of replications whose output is retained for this step. `-1` retains all replications. It may not exceed `n_rep`. |
 | source | Producer step name supplying the input array. |
 | field | Field read from the producer, such as `"observables"`, `"std_innov"`, or `"payload"`. |
 | output_shape | `(rows, columns)` of the output buffer. Both dimensions must be non-negative. It fixes the arena size, so it cannot depend on the replication. |

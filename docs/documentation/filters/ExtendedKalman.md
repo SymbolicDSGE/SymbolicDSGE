@@ -35,7 +35,7 @@ filter(
     y: ndarray | DataFrame,
     observables: list[str] | tuple[str, ...] | None = None,
     R: ndarray | None = None,
-    x0: Mapping[str, float] | None = None,
+    x0: Mapping[str, float] | list[float] | ndarray | None = None,
     P0: ndarray | None = None,
 ) -> FilterResult
 ```
@@ -67,7 +67,7 @@ smooth(
     y: ndarray | DataFrame,
     observables: list[str] | tuple[str, ...] | None = None,
     R: ndarray | None = None,
-    x0: Mapping[str, float] | None = None,
+    x0: Mapping[str, float] | list[float] | ndarray | None = None,
     P0: ndarray | None = None,
 ) -> SmootherResult[FilterResult]
 ```

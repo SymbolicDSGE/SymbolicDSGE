@@ -45,7 +45,7 @@ filter(
     y: ndarray | DataFrame,
     observables: list[str] | tuple[str, ...] | None = None,
     R: ndarray | None = None,
-    x0: Mapping[str, float] | None = None,
+    x0: Mapping[str, float] | list[float] | ndarray | None = None,
 ) -> FilterResult
 ```
 
@@ -55,7 +55,7 @@ smooth(
     y: ndarray | DataFrame,
     observables: list[str] | tuple[str, ...] | None = None,
     R: ndarray | None = None,
-    x0: Mapping[str, float] | None = None,
+    x0: Mapping[str, float] | list[float] | ndarray | None = None,
 ) -> SmootherResult
 ```
 
@@ -67,7 +67,7 @@ __Inputs:__
 | y | Observed data. An `ndarray` is read in the order `observables` names, a `DataFrame` is aligned by column label. |
 | observables | Model observables the data corresponds to. Defaults to all of them in declaration order. |
 | R | Measurement noise covariance. Shape `(n_obs, n_obs)`. Defaults to the model's `calibration.measurement_noise`. |
-| x0 | Prior state mean, in levels, naming only the variables it sets. Defaults to the steady state. |
+| x0 | Prior state mean, in levels. A mapping names only the variables it sets, and a sequence covers every compiled variable in declaration order, generated lags included. Defaults to the steady state. |
 
 ???+ note "Results Are in Levels"
     Most filter recursions run in deviations, but the outputs for all filters are reported in levels both for state estimates and for observables.

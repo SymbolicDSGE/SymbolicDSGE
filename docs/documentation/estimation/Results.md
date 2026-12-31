@@ -18,7 +18,8 @@ tags:
 | nfev | `int` | Objective evaluations |
 | nit | `int | None` | Iterations |
 | optimizer_config | `dict[str, Any]` | Optimizer method, bounds, and options the run was called with |
-| cov_status | `int` | `0` when the covariance was produced, otherwise why it was not |
+| status | `EstimStatus` | Optimizer exit status code. `success` and `message` derive from it |
+| cov_status | `EstimStatus` | `0` when the covariance was produced, otherwise why it was not |
 
 __Methods:__
 
@@ -56,7 +57,8 @@ __Returns:__
 | nfev | `int` | Objective evaluations |
 | nit | `int | None` | Iterations |
 | optimizer_config | `dict[str, Any]` | Optimizer method, bounds, and options the run was called with |
-| cov_status | `int` | `0` when the covariance was produced, otherwise why it was not |
+| status | `EstimStatus` | Optimizer exit status code. `success` and `message` derive from it |
+| cov_status | `EstimStatus` | `0` when the covariance was produced, otherwise why it was not |
 
 __Methods:__
 
