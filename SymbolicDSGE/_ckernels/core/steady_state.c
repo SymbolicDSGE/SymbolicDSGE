@@ -113,15 +113,15 @@ static f64 ss_residual(sdsge_residual_fn residual, const f64 *SDSGE_RESTRICT x,
 
   f64 nrm = 0.0;
   f64 sq = 0.0;
-  f64 poison = 0.0;
+  int bad = 0;
   for (i64 k = 0; k < n; ++k) {
     r[k] = c128_real(out_c[k]);
+    bad |= !isfinite(r[k]);
     nrm = fmax(nrm, fabs(r[k]));
     sq += r[k] * r[k];
-    poison += r[k] * 0.0;
   }
   *sumsq = sq;
-  return nrm + poison;
+  return bad ? INFINITY : nrm;
 }
 
 /* Factored J(x) = a - b - c in b: dF/dfwd + dF/dcur + dF/dprev. With cn, a
