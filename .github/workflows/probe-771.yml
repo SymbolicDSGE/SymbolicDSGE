@@ -48,35 +48,10 @@ jobs:
       - name: Seed test
         run: uv run pytest -q -rxX tests/core/test_solve_errors.py -k nan_seed
 
-      - name: Compile steady state standalone
-        env:
-          ARCH: ${{ runner.arch == 'X64' && '-march=x86-64-v2 -mtune=generic' || '' }}
-        run: |
-          FLAGS="-O3 -fno-math-errno -ffp-contract=fast -fno-signed-zeros -fno-trapping-math -fopenmp $ARCH"
-          SRC="$PWD/SymbolicDSGE/_ckernels/core/steady_state.c"
-          for variant in assoc noassoc; do
-            mkdir -p "probe/$variant"
-            extra=""
-            [ "$variant" = assoc ] && extra="-fassociative-math"
-            (cd "probe/$variant" && gcc $FLAGS $extra -S -fverbose-asm -fdump-tree-optimized "$SRC")
-          done
-          ls -R probe
-
-      - name: Rebuild without associative math
-        run: |
-          sed -i '/"-fassociative-math",/d' setup.py
-          git diff setup.py
-          uv sync --frozen --all-extras --reinstall-package symbolicdsge
-
-      - name: Seed test without associative math
-        run: uv run pytest -q -rxX tests/core/test_solve_errors.py -k nan_seed
-
       - name: Upload dumps
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: probe-771-${{ matrix.os }}
-          path: |
-            dump.txt
-            probe/
+          path: dump.txt
           retention-days: 7
