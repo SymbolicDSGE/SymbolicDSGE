@@ -40,13 +40,6 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2016-2017 Lewis Van Winkle", "2026 Ege Güney Kıymaç"]
 SPDX-License-Identifier = "Zlib AND MIT"
 
-# LLVM OpenMP runtime (LLVM 22.1.8), copied next to the extensions on Windows.
-[[annotations]]
-path = ["SymbolicDSGE/_ckernels/estimation/libomp.dll", "SymbolicDSGE/_ckernels/monte_carlo/libomp.dll"]
-precedence = "override"
-SPDX-FileCopyrightText = "LLVM Project contributors"
-SPDX-License-Identifier = "Apache-2.0 WITH LLVM-exception"
-
 # Dynare model files from Johannes Pfeifer's DSGE_mod and the Dynare examples.
 [[annotations]]
 path = [

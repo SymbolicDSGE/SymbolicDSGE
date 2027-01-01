@@ -1,2 +1,5 @@
 # Native-kernel sources so wheels can be built from the sdist.
 recursive-include SymbolicDSGE/_ckernels *.pyx *.pxd *.c *.h
+
+# Toolchain resolvers imported by setup.py.
+include toolchain.py
