@@ -62,6 +62,9 @@ jobs:
             pyproject.toml
             uv.lock
 
+      - name: Check build toolchain
+        run: uv run --no-project python -m toolchain
+
       - name: Sync dependencies
         run: uv sync --frozen --all-extras --reinstall-package symbolicdsge
 

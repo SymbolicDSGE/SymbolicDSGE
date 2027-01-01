@@ -9,6 +9,10 @@ the compiled extensions. One extension per ``_<name>.pyx`` shim in a
 ``_ckernels`` subsystem. Each subsystem's hand-written C, ``_common`` included,
 compiles once into a static library; an extension links the libraries of its
 own subsystem and its dependency closure.
+
+``toolchain.py`` locates the compilers and runtimes; ``python -m toolchain``
+reports whether this machine can build the extensions and provides install
+hints for anything missing.
 """
 
 from __future__ import annotations
@@ -16,7 +20,6 @@ from __future__ import annotations
 import glob
 import os
 import shutil
-import subprocess
 import sys
 import sysconfig
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +32,10 @@ from setuptools.modified import newer_group
 from Cython.Build import cythonize
 import numpy as np
 import sdsge_openblas
+
+# setuptools.build_meta does not put the project directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from toolchain import clang_cl_tools, lto_toolchain, openmp_runtime
 
 _CKERNELS = os.path.join("SymbolicDSGE", "_ckernels")
 _COMMON = os.path.join(_CKERNELS, "_common")
@@ -113,9 +120,7 @@ def _needs_numpy_random(subname: str) -> bool:
 
 
 def _hand_c(subdir: str) -> list[str]:
-    """Hand-written C in ``subdir``. A leading underscore marks the
-    cythonize-generated ``_<name>.c`` (added by cythonize itself; globbing it
-    duplicates the object -> LNK4042), so those are excluded."""
+    """Hand-written C in ``subdir``."""
     return [
         c
         for c in sorted(glob.glob(os.path.join(subdir, "*.c")))
@@ -182,66 +187,6 @@ def _compile_args() -> list[str]:
     return flags
 
 
-def _clang_cl_lib_dir() -> str | None:
-    """Return the LLVM library directory used by the clang-cl OpenMP runtime."""
-    clang_cl = shutil.which("clang-cl.exe")
-    if clang_cl is None:
-        return None
-    llvm_lib = os.path.join(os.path.dirname(os.path.dirname(clang_cl)), "lib")
-    if not os.path.isfile(os.path.join(llvm_lib, "libomp.lib")):
-        raise RuntimeError(f"clang-cl OpenMP runtime not found in {llvm_lib!r}.")
-    return llvm_lib
-
-
-def _clang_cl_runtime_dll() -> str | None:
-    """Return the OpenMP DLL used by an in-place clang-cl build."""
-    clang_cl = shutil.which("clang-cl.exe")
-    if clang_cl is None:
-        return None
-    libomp_dll = os.path.join(os.path.dirname(clang_cl), "libomp.dll")
-    if not os.path.isfile(libomp_dll):
-        raise RuntimeError(f"clang-cl OpenMP runtime not found at {libomp_dll!r}.")
-    return libomp_dll
-
-
-def _unix_lto_toolchain(cc: str) -> tuple[list[str], str]:
-    """LTO flags and the LTO-aware archiver matching the unix compiler ``cc``.
-
-    The archiver and linker must read the compiler's own LTO object format, so
-    each is taken from the compiler's installation rather than from ``PATH``.
-    """
-    path = shutil.which(cc)
-    if path is None:
-        raise RuntimeError(f"C compiler {cc!r} not found on PATH.")
-    version = subprocess.run(
-        [path, "--version"], capture_output=True, text=True, check=True
-    ).stdout
-
-    if "clang" in version:
-        bindir = os.path.dirname(os.path.realpath(path))
-        archiver = os.path.join(bindir, "llvm-ar")
-        flags = ["-flto=thin"]
-        if sys.platform != "darwin":
-            # GNU ld reads bitcode only through the LLVMgold plugin.
-            if not os.path.isfile(os.path.join(bindir, "ld.lld")):
-                raise RuntimeError(f"ld.lld not found beside {path!r}.")
-            flags.append("-fuse-ld=lld")
-    elif "Free Software Foundation" in version:
-        base = os.path.basename(path)
-        candidates = [shutil.which("gcc-ar")]
-        if "gcc" in base:
-            sibling = base.replace("gcc", "gcc-ar")
-            candidates.insert(0, os.path.join(os.path.dirname(path), sibling))
-        archiver = next((c for c in candidates if c and os.path.isfile(c)), "")
-        flags = ["-flto=auto"]
-    else:
-        raise RuntimeError(f"Unrecognized C compiler {path!r}; expected GCC or clang.")
-
-    if not os.path.isfile(archiver):
-        raise RuntimeError(f"LTO archiver for {path!r} not found.")
-    return flags + ["-fvisibility=hidden"], archiver
-
-
 class SDSGEBuildExt(build_ext):
     """Build the static subsystem libraries, then the extensions linking them.
 
@@ -268,9 +213,7 @@ class SDSGEBuildExt(build_ext):
 
         if not self.inplace or os.name != "nt":
             return
-        libomp_dll = _clang_cl_runtime_dll()
-        if libomp_dll is None:
-            return
+        _, libomp_dll = openmp_runtime(clang_cl_tools()[0])
 
         # cibuildwheel repairs wheels with delvewheel. Local in-place builds
         # instead need the runtime beside each importing extension: a .pyd's own
@@ -293,7 +236,7 @@ class SDSGEBuildExt(build_ext):
         if os.name == "nt":
             self._use_clang_cl()
         elif self.compiler.compiler_type == "unix":
-            lto_flags, archiver = _unix_lto_toolchain(self.compiler.compiler_so[0])
+            lto_flags, archiver = lto_toolchain(self.compiler.compiler_so[0])
             self.compiler.set_executables(archiver=[archiver, "-crs"], ranlib=None)
             lib_args = lib_args + lto_flags
             for ext in self.extensions:
@@ -354,20 +297,16 @@ class SDSGEBuildExt(build_ext):
                 f"got {self.compiler.compiler_type!r}."
             )
 
-        tools = {
-            name: shutil.which(name)
-            for name in ("clang-cl.exe", "lld-link.exe", "llvm-lib.exe")
-        }
-        missing = [name for name, path in tools.items() if path is None]
-        if missing:
-            raise RuntimeError(
-                "Builds on Windows require " + ", ".join(missing) + " on PATH."
-            )
-
-        self.compiler.cc = tools["clang-cl.exe"]
-        self.compiler.linker = tools["lld-link.exe"]
+        clang_cl, lld_link, llvm_lib = clang_cl_tools()
+        libomp_dir, _ = openmp_runtime(clang_cl)
+        self.compiler.cc = clang_cl
+        self.compiler.linker = lld_link
         # lib.exe cannot index LLVM bitcode members.
-        self.compiler.lib = tools["llvm-lib.exe"]
+        self.compiler.lib = llvm_lib
+        for ext in self.extensions:
+            if _needs_openmp(ext.name.split(".")[-2]):
+                ext.library_dirs = [*ext.library_dirs, libomp_dir]
+                ext.libraries = [*ext.libraries, "libomp"]
 
         compile_options = getattr(self.compiler, "compile_options", None)
         if compile_options is not None:
@@ -384,7 +323,6 @@ class SDSGEBuildExt(build_ext):
 def _extensions() -> list[Extension]:
     common_sources = _hand_c(_COMMON)
     extra_args = _compile_args()
-    clang_cl_lib_dir = _clang_cl_lib_dir() if os.name == "nt" else None
 
     extensions: list[Extension] = []
     for pyx in sorted(glob.glob(os.path.join(_CKERNELS, "*", "_*.pyx"))):
@@ -406,9 +344,6 @@ def _extensions() -> list[Extension]:
                 os.path.join(os.path.dirname(np.__file__), "random", "lib")
             )
             libraries.append("npyrandom")
-        if clang_cl_lib_dir is not None and _needs_openmp(subname):
-            library_dirs.append(clang_cl_lib_dir)
-            libraries.append("libomp")
 
         extensions.append(
             Extension(
