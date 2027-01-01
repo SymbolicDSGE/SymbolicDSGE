@@ -13,11 +13,10 @@ readme = "README.md"
 license = "MIT"
 license-files = [
     "LICENSE",
-    "LICENSES/Apache-2.0.txt",
     "LICENSES/BSD-3-Clause.txt",
-    "LICENSES/LLVM-exception.txt",
     "LICENSES/Minpack.txt",
     "LICENSES/Zlib.txt",
+    "third_party/**/LICENSE*"
 ]
 keywords = ["DSGE", "symbolic", "measurement augmentation", "misspecification", "model diagnostics", "Kalman Filter", "estimation", "Monte Carlo"]
 requires-python = ">=3.11"
