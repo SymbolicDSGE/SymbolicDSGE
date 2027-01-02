@@ -11,7 +11,7 @@ The floating point optimization flags we use do not guarantee IEEE 754 complianc
 
 ## Common primitives
 
-`sdsge_common.h` and `sdsge_linalg.{c,h}` are the primary blocks of `_common`. The former contains shared types, macros, and utilities; while the latter houses the linear algebra (LA) routines with BLAS/LAPACK fallbacks. `_common` is built as a static library and linked into every extension in `_ckernels` by default.
+`sdsge_common.h` and `sdsge_linalg.{c,h}` are the primary blocks of `_common`. The former contains shared types, macros, and utilities, while the latter houses the linear algebra (LA) routines with BLAS/LAPACK fallbacks. `_common` is built as a static library and linked into every extension in `_ckernels` by default.
 
 __Common types:__ Aliases for all signed/unsigned integer types use `{i/u}{8/16/32/64}`, floating point types similarly use `f{32/64}`. Native code generally sticks to `f64` and `i64`.
 Additionally, we define an `arena_size` type for communicating the scratch buffer requirements of a kernel to the Cython layer.
