@@ -42,9 +42,9 @@ def solve_model(
     *,
     compiled: CompiledModel | None = None,
     parameters: dict[str, float] | None = None,
-    ss_seed: dict[str, float] | list[float] | ndarray | None = None
+    ss_seed: dict[str, float] | list[float] | ndarray | None = None,
     order: int = 1,
-) -> SolvedModel[FirstOrderSolution | SecondOrderSolution | PiecewiseSolution]:
+) -> SolvedModel[FirstOrderSolution | SecondOrderSolution | PiecewiseSolution]
 ```
 Solve a model specification and return the appropriate solution object.
 

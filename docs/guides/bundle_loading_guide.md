@@ -86,7 +86,7 @@ res = cast(MCMCResult, estimation.result)
 
 ### Run an estimation from a loaded bundle
 
-All result classes carry their options as a dictionary. `optimizer_config` in `MLEResult`/`MAPResult` and `sampler_config` in `MCMCResult` can be unpacked diectly to re-run the routine that produced a given result. Note that `random_state` must be set for a result to be reproducible in case of `MCMCResult`.
+All result classes carry their options as a dictionary. `optimizer_config` in `MLEResult`/`MAPResult` and `sampler_config` in `MCMCResult` can be unpacked directly to re-run the routine that produced a given result. Note that `random_state` must be set for a result to be reproducible in case of `MCMCResult`.
 
 ```python
 repro = est.mcmc(**res.sampler_config)

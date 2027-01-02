@@ -86,22 +86,28 @@ __Methods:__
 @dataclass(frozen=True, slots=True)
 class MCFailure(
     rep_idx: int,
-    step_name: str,
-    error_type: str,
-    message: str,
+    failures: Mapping[str, MCStatus],
 )
 ```
 
 `MCFailure` records one collected replication failure when `MCPipeline.run(..., fail_fast=False)`.
 
-__Fields:__
+__Fields and Properties:__
 
 | __Name__ | __Type__ | __Description__ |
 |:---------|:--------:|----------------:|
 | rep_idx | `int` | Replication index that failed. |
-| step_name | `str` | Step executing when the failure occurred. |
-| error_type | `str` | Exception type name. |
-| message | `str` | Exception message. |
+| failures | `Mapping[str, MCStatus]` | Status code of each step that failed in the replication, keyed by step name. |
+| failed_steps | `Sequence[str]` | Names of the steps that failed in the replication. |
+
+__Methods:__
+
+| __Signature__ | __Return Type__ | __Description__ |
+|:--------------|:---------------:|----------------:|
+| `.status_for(step_name)` | `MCStatus` | Status code of a failed step. Raises `ValueError` if the step did not fail. |
+| `.message_for(step_name)` | `str` | Explanation of a failed step's status code. |
+| `.to_meta()` | `MCFailureMeta` | The failure as plain data, with status codes as integers. |
+| `MCFailure.from_meta(spec)` | `MCFailure` | Rebuild a failure from the form `to_meta()` records. |
 
 &nbsp;
 

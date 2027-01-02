@@ -891,7 +891,7 @@ The benchmark also demonstrates that `mode_compute=7` and SymbolicDSGE's `Nelder
 With demonstrated parity, SymbolicDSGE becomes a favorable alternative especially for Octave users, where the performance advantage is much more pronounced.
 
 On `mode_compute=8`, it is important to notice that we exercised the Dynare defaults and did not attempt to tune any optimization parameters.
-With defaults, `7` is rougly 1.32-2.2x faster in wall-clock time than `8` (including MATLAB and Octave runs).
+With defaults, `7` is roughly 1.32-2.2x faster in wall-clock time than `8` (including MATLAB and Octave runs).
 `8` appears to restart or explore a larger parameter space with consistently higher `nfev` and `nit` counts.
 This may be the preferred behavior for models with challenging likelihood surfaces.
 While `mode_compute=7` worked better in out-of-the-box comparison for our models, this result should not discourage users from interacting with `mode_compute=8` and it's various options, especially when Optimization Toolbox in not available.

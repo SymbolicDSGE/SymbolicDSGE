@@ -19,12 +19,12 @@ passthrough_step(
 
 `passthrough_step` selects a specific source/field/column combination and registers it as a transform payload. It allows the retention of specific subsets of an operation.
 
-As with any other transform, the result will be available in `MCPipelineResult.transforms` (see [MC Results](../../results.md) for further detail on acess patterns).
+As with any other transform, the result will be available in `MCPipelineResult.transforms` (see [MC Results](../../results.md) for further detail on access patterns).
 
 ???+ note "When to use `passthrough_step`"
     When retaining filter and datagen outputs, the `n_retain` parameter will only choose how many total replication outputs to retain. If you're only interested in a subset of outputs from these steps, `passthrough_step` can let you hold onto significantly more samples before your run is blocked by the memory checks.
 
-    Test and Regression steps build their summary objects and defer computations such as p-values and r2. You can still choose to retain any of the live outputs with a passthrough and compute the required statistics, but it is generally less convenient and the step is indended to reduce the strain of a filter step on a run's memory usage.
+    Test and Regression steps build their summary objects and defer computations such as p-values and r2. You can still choose to retain any of the live outputs with a passthrough and compute the required statistics, but it is generally less convenient and the step is intended to reduce the strain of a filter step on a run's memory usage.
 
 __Key Parameters:__
 

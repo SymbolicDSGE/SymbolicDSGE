@@ -26,6 +26,7 @@ __Fields:__
 | S | `ndarray` | Innovation covariance over time. |
 | eps_hat | `ndarray` | Conditional estimates of structural shocks given observed data. |
 | loglik | `float` | log likelihood ($\boldsymbol{\ell}$) of measurements. |
+| status | `int` | Error code from the recursion. `0` on success. A nonzero code is set only when the run suppresses errors instead of raising. |
 
 ???+ info "State Units"
     All filters return state paths in levels. The solved steady-state vector is added to `x_pred` and `x_filt` before reporting outputs. Measurements are in levels during the recursion.
