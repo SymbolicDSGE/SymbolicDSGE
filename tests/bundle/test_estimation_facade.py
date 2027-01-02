@@ -66,10 +66,10 @@ def _optimization_result() -> MAPResult:
     )
 
 
-def test_facade_flattens_optimization_run(estimator, parsed_test) -> None:
+def test_facade_flattens_optimization_run(estimator, solved_test) -> None:
     builder = (
         BundleBuilder()
-        .add_model("reference", parsed_test)
+        .add_model("reference", solved_test)
         .add_estimation(estimator, result=_optimization_result())
     )
     _, files = builder.build()
@@ -92,7 +92,7 @@ def test_facade_flattens_optimization_run(estimator, parsed_test) -> None:
     assert "estimation/observed.parquet" in files
 
 
-def test_facade_flattens_mcmc_run_with_posterior(estimator, parsed_test) -> None:
+def test_facade_flattens_mcmc_run_with_posterior(estimator, solved_test) -> None:
     rng = np.random.default_rng(0)
     mcmc = make_mcmc_result(
         param_names=[PARAM],
@@ -109,7 +109,7 @@ def test_facade_flattens_mcmc_run_with_posterior(estimator, parsed_test) -> None
 
     builder = (
         BundleBuilder()
-        .add_model("reference", parsed_test)
+        .add_model("reference", solved_test)
         .add_estimation(estimator, result=mcmc)
     )
     _, files = builder.build()

@@ -18,9 +18,9 @@ from SymbolicDSGE.core.solved_model import (
 @pytest.mark.parametrize("estimation_first", [False, True])
 def test_named_models_and_estimation_roundtrip(
     tmp_path,
-    parsed_test,
-    parsed_post82,
-    parsed_rbc_so,
+    solved_test,
+    solved_post82,
+    solved_rbc_so,
     compiled_test,
     compiled_post82,
     compiled_rbc_so,
@@ -31,9 +31,9 @@ def test_named_models_and_estimation_roundtrip(
     builder = BundleBuilder()
     if estimation_first:
         builder.add_estimation(estimator, model="alternative")
-    builder.add_model("baseline", parsed_test)
-    builder.add_model("alternative", parsed_post82)
-    builder.add_model("third", parsed_rbc_so, solve_kwargs={"order": 2})
+    builder.add_model("baseline", solved_test)
+    builder.add_model("alternative", solved_post82)
+    builder.add_model("third", solved_rbc_so)
     if not estimation_first:
         builder.add_estimation(estimator, model="alternative")
 
@@ -52,7 +52,7 @@ def test_named_models_and_estimation_roundtrip(
     assert loaded.models["alternative"].compiled.var_names == compiled_post82.var_names
     assert loaded.models["third"].compiled.var_names == compiled_rbc_so.var_names
 
-    # Recorded solve options pick the policy, so the order survives the bundle.
+    # The recorded order picks the policy.
     assert isinstance(loaded.models["baseline"], FirstOrderSolvedModel)
     assert isinstance(loaded.models["alternative"], FirstOrderSolvedModel)
     assert isinstance(loaded.models["third"], SecondOrderSolvedModel)
@@ -62,9 +62,9 @@ def test_named_models_and_estimation_roundtrip(
 
 @pytest.mark.parametrize("emitter", ["build", "write"])
 def test_emission_rejects_missing_estimation_target(
-    tmp_path, parsed_test, post82_estimator, emitter
+    tmp_path, solved_test, post82_estimator, emitter
 ):
-    builder = BundleBuilder().add_model("reference", parsed_test)
+    builder = BundleBuilder().add_model("reference", solved_test)
     builder.add_estimation(post82_estimator(), model="missing")
     builder.manifest()  # Inspection of incomplete builders remains available.
     path = tmp_path / "existing.sdsge"
@@ -74,8 +74,8 @@ def test_emission_rejects_missing_estimation_target(
     assert path.read_bytes() == b"existing content"
 
 
-def test_loading_rejects_missing_estimation_target(parsed_test, post82_estimator):
-    builder = BundleBuilder().add_model("reference", parsed_test)
+def test_loading_rejects_missing_estimation_target(solved_test, post82_estimator):
+    builder = BundleBuilder().add_model("reference", solved_test)
     builder.add_estimation(post82_estimator(), model="missing")
     # Target validation must happen before any data reads: the archive carries no
     # member bytes, so a read would raise KeyError instead.

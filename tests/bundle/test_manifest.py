@@ -55,7 +55,7 @@ def test_manifest_round_trip() -> None:
                 path="model/reference.yaml",
                 kind="model_config",
                 model_name="reference",
-                options={"compile_kwargs": {"n_state": 3, "n_exog": 2}},
+                options={"order": 2, "ss_seed": {"k": 1.5, "c": 0.5}},
             ),
             Member(
                 path="estimation/observed.parquet",

@@ -1,0 +1,23 @@
+# A model withsteady states at x={-1, 0, 1}. The zero
+# default seed is itself a root, only an explicit seed reaches +-1.
+
+name: "MULTIPLE_STEADY_STATES"
+
+variables: [x, z]
+
+shocks:
+    - e
+
+equations:
+  model:
+    x_eq: "x(t) = x(t+1) - a * (x(t+1)**3 - x(t+1)) + z(t)"
+    z_process: "z(t) = rho * z(t-1) + e"
+
+calibration:
+  parameters:
+    a: 0.25
+    rho: 0.5
+    sig: 0.01
+  shocks:
+    std:
+      e: sig
