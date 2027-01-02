@@ -53,7 +53,7 @@ __Fields:__
 | format | `#!python str` | `"yaml"` / `"json"` / `"csv"` / `"parquet"` / `"pickle"`. Inferred from the `path` extension. |
 | model_name | `#!python str | None` | Name of the model associated with this member. |
 | columns | `#!python list[str] | None` | Column names for tabular members (e.g. observable names on `estimation_data`). |
-| options | `#!python dict[str, Any]` | Kind-specific metadata. `model_config` carries `compile_kwargs` / `solve_kwargs`; an unpacked MC array carries the `name` and `field` it came from. |
+| options | `#!python dict[str, Any]` | Kind-specific metadata. |
 
 ## See also
 

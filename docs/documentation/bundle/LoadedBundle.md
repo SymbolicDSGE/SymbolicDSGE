@@ -22,7 +22,8 @@ __Fields:__
 | simulation | `#!python dict[str, SimulationPrefill] | None` | Simulation prefills keyed by model name, or `None` if none was set. Prefills are typed dicts that unpack directly into `SolvedModel.sim`. |
 
 ???+ info "Re-solving on load"
-    Models are stored as configs and re-solved on load. The solve operations use `solve_kwargs` and `compile_kwargs` per model.
+    Models are stored as configs and re-solved on load.
+    Each model solves at its original order and steady state.
 
 ## `LoadedEstimation`
 

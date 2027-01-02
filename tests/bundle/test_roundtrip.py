@@ -44,7 +44,9 @@ def _estimation_spec(y, *, names=("beta", "sigma")) -> EstimatorSpec:
     )
 
 
-def test_full_bundle_round_trip(tmp_path: Path, parsed_test, compiled_test) -> None:
+def test_full_bundle_round_trip(
+    tmp_path: Path, parsed_test, compiled_test, solved_test
+) -> None:
     rng = np.random.default_rng(0)
     observed = rng.standard_normal((20, 2))
     posterior = {
@@ -63,11 +65,7 @@ def test_full_bundle_round_trip(tmp_path: Path, parsed_test, compiled_test) -> N
 
     builder = (
         BundleBuilder(created_by="test-suite")
-        .add_model(
-            "reference",
-            parsed_test,
-            compile_kwargs={},
-        )
+        .add_model("reference", solved_test)
         .add_estimation(_estimator(observed, parsed_test, compiled_test), result=result)
         .add_mc(pipeline)
         .add_raw_data("series", "a,b\n1,2.5\n3,4.5\n")
@@ -125,7 +123,7 @@ def test_full_bundle_round_trip(tmp_path: Path, parsed_test, compiled_test) -> N
     assert set(loaded.manifest.checksums) == {m.path for m in loaded.manifest.members}
 
 
-def test_add_estimation_accepts_live_mcmc_result(parsed_test) -> None:
+def test_add_estimation_accepts_live_mcmc_result(solved_test) -> None:
     import json
 
     rng = np.random.default_rng(1)
@@ -140,7 +138,7 @@ def test_add_estimation_accepts_live_mcmc_result(parsed_test) -> None:
 
     builder = (
         BundleBuilder()
-        .add_model("reference", parsed_test)
+        .add_model("reference", solved_test)
         .add_estimation(_estimation_source(spec), result=mcmc)
     )
     _, files = builder.build()

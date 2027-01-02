@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from typing import (
-    Any,
     Tuple,
     TypeVar,
     Generic,
     Mapping,
     Sequence,
+    TYPE_CHECKING,
 )
 
 
@@ -30,6 +30,10 @@ from ..solver_backend import BKStatus, BaseSolution
 from ..sim_result import StatePath, SimResult
 from ..compiled_model import CompiledModel
 from ..config import ModelConfig
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from ...bundle.builder import BundleBuilder
 
 ND = NDArray
 NDF = NDArray[float64]
@@ -453,13 +457,8 @@ class SolvedModel(ABC, Generic[Policy]):
         plt.show()
 
     def to_bundle_builder(
-        self,
-        *,
-        name: str = "reference",
-        compile_kwargs: Mapping[str, Any] | None = None,
-        solve_kwargs: Mapping[str, Any] | None = None,
-        created_by: str | None = None,
-    ) -> "Any":
+        self, name: str = "reference", created_by: str | None = None
+    ) -> BundleBuilder:
         """Return a :class:`BundleBuilder` pre-seeded with this model's config.
 
         Chain estimation/MC/simulation members and call ``.write(path)``::
@@ -468,32 +467,16 @@ class SolvedModel(ABC, Generic[Policy]):
         """
         from ...bundle.builder import BundleBuilder
 
-        return BundleBuilder(created_by=created_by).add_model(
-            name,
-            self,
-            compile_kwargs=compile_kwargs,
-            solve_kwargs=solve_kwargs,
-        )
+        return BundleBuilder(created_by=created_by).add_model(name, self)
 
-    def save_sdsge(
-        self,
-        path: "str | Any",
-        *,
-        name: str = "reference",
-        compile_kwargs: Mapping[str, Any] | None = None,
-        solve_kwargs: Mapping[str, Any] | None = None,
-    ) -> "Any":
+    def save_sdsge(self, path: str | Path, name: str = "reference") -> Path:
         """Write a model-only ``.sdsge`` bundle at ``path``.
 
         Shortcut for ``self.to_bundle_builder(...).write(path)``. For bundles
         that also carry estimation / Monte-Carlo / simulation members, call
         :meth:`to_bundle_builder` directly and chain the additions.
         """
-        return self.to_bundle_builder(
-            name=name,
-            compile_kwargs=compile_kwargs,
-            solve_kwargs=solve_kwargs,
-        ).write(path)
+        return self.to_bundle_builder(name=name).write(path)
 
     def _initial_state(
         self,

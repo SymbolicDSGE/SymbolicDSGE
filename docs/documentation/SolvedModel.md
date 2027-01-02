@@ -290,10 +290,7 @@ __Returns:__
 ```python
 SolvedModel.save_sdsge(
     path: str | Path,
-    *,
     name: str = "reference",
-    compile_kwargs: Mapping[str, Any] | None = None,
-    solve_kwargs: Mapping[str, Any] | None = None,
 ) -> Path
 ```
 
@@ -301,12 +298,10 @@ Write a model-only `.sdsge` bundle around this `SolvedModel`. For bundles that a
 
 __Inputs:__
 
-| __Name__       |                                                                                               __Description__ |
-|:---------------|--------------------------------------------------------------------------------------------------------------:|
-| path           |                                                                                         Output `.sdsge` path. |
-| name           |                                                                              Name of the model in the bundle. |
-| compile_kwargs |                                                      Kwargs the loader will use to rebuild the `SolvedModel`. |
-| solve_kwargs   |                                                                 Kwargs the loader will use at the solve step. |
+| __Name__       |                  __Description__ |
+|:---------------|---------------------------------:|
+| path           |            Output `.sdsge` path. |
+| name           | Name of the model in the bundle. |
 
 __Returns:__
 
@@ -321,10 +316,7 @@ __Returns:__
 
 ```python
 SolvedModel.to_bundle_builder(
-    *,
     name: str = "reference",
-    compile_kwargs: Mapping[str, Any] | None = None,
-    solve_kwargs: Mapping[str, Any] | None = None,
     created_by: str | None = None, # (1)!
 ) -> BundleBuilder
 ```
@@ -342,17 +334,15 @@ sol.to_bundle_builder() \
 
 __Inputs:__
 
-| __Name__       |                                                                                               __Description__ |
-|:---------------|--------------------------------------------------------------------------------------------------------------:|
-| name           |                                                                              Name of the model in the bundle. |
-| compile_kwargs |                                                      Kwargs the loader will use to rebuild the `SolvedModel`. |
-| solve_kwargs   |                                                                 Kwargs the loader will use at the solve step. |
-| created_by     |                                                                                 Manifest `created_by` string. |
+| __Name__       |                  __Description__ |
+|:---------------|---------------------------------:|
+| name           | Name of the model in the bundle. |
+| created_by     |    Manifest `created_by` string. |
 
 __Returns:__
 
-| __Type__                 |                                          __Description__ |
-|:-------------------------|---------------------------------------------------------:|
+| __Type__        |                                          __Description__ |
+|:----------------|---------------------------------------------------------:|
 | `BundleBuilder` | A fluent builder with the model member already attached. |
 
 See the [`bundle` module documentation](./bundle/index.md) and the [Bundle Authoring Guide](../guides/bundle_authoring_guide.md) for the complete picture.

@@ -41,7 +41,7 @@ from ..estimation.spec import (
 )
 from ..estimation.results import MLEResult, MAPResult
 
-from ..core import Shock, ShockPath, SolvedModel, ModelConfig
+from ..core import Shock, ShockPath, SolvedModel
 from ..core.shock.spec import _normalized_spec, serialize_shocks
 from ..core.config_emitter import emit_config_yaml
 
@@ -158,30 +158,25 @@ class BundleBuilder:
     def add_model(
         self,
         name: str,
-        model: SolvedModel | ModelConfig,
-        *,
-        compile_kwargs: Mapping[str, Any] | None = None,
-        solve_kwargs: Mapping[str, Any] | None = None,
+        model: SolvedModel,
     ) -> BundleBuilder:
-        """Add a model config under ``name``.
-
-        ``compile_kwargs``/``solve_kwargs`` are recorded so the loader rebuilds an
-        identical :class:`SolvedModel`.
-        """
+        """Add a model config under ``name``."""
         if not name:
             raise ValueError(
                 "`name` must be a non-empty string to identify the model in the bundle."
             )
 
         path = _MODEL_PATH.format(name=name)
-        options: dict[str, Any] = {}
-        if compile_kwargs:
-            options["compile_kwargs"] = dict(compile_kwargs)
-        if solve_kwargs:
-            options["solve_kwargs"] = dict(solve_kwargs)
 
-        model = model if isinstance(model, ModelConfig) else model.config
-        yaml = emit_config_yaml(model)
+        yaml = emit_config_yaml(model.config)
+        pol = model.policy
+        layout = model.compiled.layout
+        options: dict[str, Any] = {
+            "order": pol.order,
+            "ss_seed": {
+                v: pol.steady_state[layout.idx[v]] for v in layout.declared_names
+            },
+        }
         self._add(
             Member(path=path, kind="model_config", model_name=name, options=options),
             yaml.encode("utf-8"),

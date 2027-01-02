@@ -29,7 +29,7 @@ __Behavior:__
 
 1. Read `manifest.json` and validate `sdsge_version`.
 2. Walk every member declared in the manifest:
-    - YAML models are re-parsed, re-compiled, and solved using stored `compile_kwargs` / `solve_kwargs`.
+    - YAML models are parsed, compiled, and solved.
     - Estimation specs are parsed back into dataclasses, and bundled results are reconstructed as live `MLEResult`, `MAPResult`, or `MCMCResult` objects.
     - Monte Carlo pipeline specs are parsed, resources are restored, and `LoadedMC.pipeline` is rebuilt as a live `MCPipeline`.
     - CSV / Parquet members are dispatched by `Member.format` and decoded into numpy arrays.

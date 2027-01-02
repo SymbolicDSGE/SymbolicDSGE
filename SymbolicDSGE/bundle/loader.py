@@ -178,8 +178,12 @@ def _load_models(
             )
         parser = ModelParser.from_string(archive.read_text(member.path), member.path)
         model = parser.get()
-        solve_kwargs = dict(member.options.get("solve_kwargs", {}))
-        out[member.model_name] = solve_model(model, **solve_kwargs)
+
+        opts = member.options
+        order = opts.get("order", 1)
+        ss_seed = opts.get("ss_seed")
+
+        out[member.model_name] = solve_model(model, order=order, ss_seed=ss_seed)
     return out
 
 

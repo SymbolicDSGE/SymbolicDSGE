@@ -13,7 +13,7 @@ The container exists so a non-coding collaborator can run an experiment by openi
 
 | Component                   | Format             | Source                                                  |
 |-----------------------------|--------------------|---------------------------------------------------------|
-| Model config                | YAML               | `ModelConfig` / `SolvedModel`                           |
+| Model config                | YAML               | `SolvedModel`                                           |
 | Estimator parameters        | JSON               | `EstimatorParams`                                       |
 | Estimation results          | JSON               | `MLEResult` / `MAPResult` / `MCMCResultMeta`            |
 | Observed data               | CSV or Parquet     | `Estimator` inputs                                      |
