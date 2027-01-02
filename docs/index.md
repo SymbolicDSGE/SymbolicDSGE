@@ -32,4 +32,4 @@ pip install SymbolicDSGE
 pip install "SymbolicDSGE[fred]" # FRED API utilities
 ```
 
-If you intend to contribute or modify the library, it is recommended to read the [contributing guidelines](./contributing.md) to set up your fork/clone smoothly.
+If you intend to contribute to or modify the library, it is recommended to read the [contributing guidelines](./contributing.md) to set up your fork/clone smoothly.

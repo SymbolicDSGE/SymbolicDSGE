@@ -46,7 +46,7 @@ variables: [g, z, r_shadow, r, Pi, x]
 ## Steady State Seeds
 Steady states are solved numerically with Newton's method. The configuration file provides a `ss_seed` field for that solver to use as an initial guess.
 The solver evaluates the residuals at the seed, if the exact steady state is given as the seed, the solver therefore exists before the first iteration completes.
-Steady states seeds are provided in mapping form per variable and ommitted names are seeded at zero:
+Steady state seeds are provided in mapping form per variable and omitted names are seeded at zero:
 
 ```yaml
 # The model is in gap form as written
@@ -232,7 +232,7 @@ calibration:
 
 ???+ info "Configuration Local Parameters"
     While all parameter declarations are required to reduce to scalar values, it is possible to declare expressions as functions of other parameters.
-    This allows simplifying model defintions by assigning a name to lengthy parameter expressions.
+    This allows simplifying model definitions by assigning a name to lengthy parameter expressions.
     For example:
 
     ```yaml
@@ -243,7 +243,7 @@ calibration:
     ```
     In the above example, `y` appearing in any part of the `equations` field will be substituted with `2 * x + 1`.
     After a model is parsed, `y` will not be available as a parameter in the calibration field.
-    Consquently, `y` is not an estimable parameter.
+    Consequently, `y` is not an estimable parameter.
     Estimating `x` is the only way to determine the value of `y` in this example.
 
 ???+ note "Calibration Values"
