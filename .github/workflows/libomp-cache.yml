@@ -28,7 +28,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       # Builds and saves on a miss, and is a no-op on a hit, so a re-dispatch
       # costs nothing once the entry exists.
