@@ -138,11 +138,7 @@ class SimSpec(TypedDict):
 
 @dataclass
 class Member:
-    """One archive entry described in the manifest.
-
-    ``options`` carries kind-specific metadata. For ``model_config`` it holds the
-    ``compile_kwargs``/``solve_kwargs`` needed to rebuild the ``SolvedModel``.
-    """
+    """One archive entry described in the manifest."""
 
     path: str
     kind: str

@@ -76,7 +76,7 @@ sdsge-compile my-experiment/                  # → updated my-experiment.sdsge
 ```
 
 ???+ info "What is preserved across the round-trip"
-    Model YAML, estimation spec/result, observed data, MCMC posterior, MC pipeline/result, simulation prefill, model options (compile/solve kwargs). The `created_by` and `created_at` fields are regenerated on each compile.
+    Model YAML and options, estimation spec/result, observed data, MCMC posterior, MC pipeline/result, simulation prefill. The `created_by` and `created_at` fields are regenerated on each compile.
 
 ## See also
 

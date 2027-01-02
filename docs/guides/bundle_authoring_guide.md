@@ -37,11 +37,7 @@ sol = solve_model(
     ss_seed=[0.0, 0.0, 0.0, 0.0, 0.0],
 )
 
-bundle.add_model(
-    "reference",
-    config,
-    solve_kwargs={"ss_seed": [0.0, 0.0, 0.0, 0.0, 0.0]},
-)
+bundle.add_model("reference", sol)
 
 # The MC experiment uses a second model. add_mc(...) does not bind
 # models to a bundle, we must register all models referenced in a member.
@@ -49,8 +45,7 @@ bundle.add_model(
 # at build/write time.
 bundle.add_model(
     "dgp",
-    config,  # same model as "reference" here, but could be any model
-    solve_kwargs={"ss_seed": [0.0, 0.0, 0.0, 0.0, 0.0]},
+    sol,  # same model as "reference" here, but could be any model
 )
 ```
 

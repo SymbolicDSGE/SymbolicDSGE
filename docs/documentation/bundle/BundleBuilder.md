@@ -34,21 +34,16 @@ __Methods:__
 ```python
 BundleBuilder.add_model(
     name: str,
-    model: SolvedModel | ModelConfig,
-    *,
-    solve_kwargs: Mapping[str, Any] | None = None,   # (2)!
+    model: SolvedModel,
 ) -> BundleBuilder
 ```
 
-2. Forwarded to `solve_model(...)` at the same step.
-
 Add a model configuration to the bundle.
 
-| __Name__       |                                                                   __Description__ |
-|:---------------|----------------------------------------------------------------------------------:|
-| name           |              Name of the added model, other members refer to a model by its name. |
-| model          | `ModelConfig`, or a `SolvedModel` whose config is stored. Serialized into YAML format. |
-| solve_kwargs   |                                  Solve kwargs the loader passes to `solve_model`. |
+| __Name__       |                                                                             __Description__ |
+|:---------------|--------------------------------------------------------------------------------------------:|
+| name           |                        Name of the added model, other members refer to a model by its name. |
+| model          | `SolvedModel` whose config, order, and steady state is stored. Serialized into YAML format. |
 
 &nbsp;
 
@@ -203,15 +198,17 @@ Return a `Manifest` describing the currently-accumulated members. Each call rege
 from SymbolicDSGE import (
     BundleBuilder,
     parse_config,
+    solve_model,
 )
 
 model = parse_config("MODELS/POST82.yaml")
+sol = solve_model(model)
 
 bundle_path = (
     BundleBuilder(created_by="experiment-1") # (1)!
     .add_model(
         "reference",
-        model,
+        sol,
     )
     .write("experiment-1.sdsge")
 )
