@@ -30,7 +30,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Ensure tag matches package version
         id: tag
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.publish)
@@ -65,7 +65,7 @@ jobs:
           - name: cp314-cp315
             build: "cp314-* cp315-*"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Cached by itself and skipped on a hit; the action says why the save
       # is an ordinary step rather than a post step.
@@ -92,7 +92,7 @@ jobs:
     needs: check_tag
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -150,7 +150,7 @@ jobs:
       contents: write     # create release + upload assets
       id-token: write     # PyPI Trusted Publishing
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Download wheels
         uses: actions/download-artifact@v8
