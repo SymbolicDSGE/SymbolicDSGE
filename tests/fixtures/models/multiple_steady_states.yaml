@@ -1,4 +1,4 @@
-# A model withsteady states at x={-1, 0, 1}. The zero
+# A model with steady states at x={-1, 0, 1}. The zero
 # default seed is itself a root, only an explicit seed reaches +-1.
 
 name: "MULTIPLE_STEADY_STATES"
