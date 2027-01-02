@@ -39,8 +39,8 @@ pip install "SymbolicDSGE[fred]"  # FRED API utilities
 ```
 
 ### Useful Links
-- [Installation](https://symbolicdsge.github.io/SymbolicDSGE/latest/installation)
-- [Quick Start Guide](https://symbolicdsge.github.io/SymbolicDSGE/latest/Guides/quickstart/)
+- [Installation](https://symbolicdsge.github.io/SymbolicDSGE/latest/#installation)
+- [Quick Start Guide](https://symbolicdsge.github.io/SymbolicDSGE/latest/guides/quickstart/)
 
 ### Overview
 
