@@ -17,8 +17,15 @@ from .custom_op import (
 from .mc_constructs import (
     MCStep,
     OpType,
+    MCPipelineResult,
+    MCDataGenResult,
+    MCFilterResult,
+    MCEstimationResult,
 )
+from .._diag_tests.result import MCTestResult
+from ..regression.result import MCRegressionResult
 from .shock_native import replication_shocks
+from .._ckernels.monte_carlo._status import MCStatus
 
 __all__ = [
     # pipeline
@@ -28,6 +35,15 @@ __all__ = [
     "OpType",
     "custom_transform",
     "NumbaCustomFunc",
+    # results
+    "MCPipelineResult",
+    "MCDataGenResult",
+    "MCFilterResult",
+    "MCEstimationResult",
+    "MCRegressionResult",
+    "MCTestResult",
     # reproducing one replication
     "replication_shocks",
+    # status enum
+    "MCStatus",
 ]

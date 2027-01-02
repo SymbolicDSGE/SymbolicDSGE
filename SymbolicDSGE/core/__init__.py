@@ -11,7 +11,15 @@ from .compiled_model import CompiledModel
 from .solved_model import SolvedModel
 from .shock.generators import Shock, ShockPath
 from .shock.table import DistributionTable
-from .solver_backend import BKStatus
+from .solver_backend import (
+    BKStatus,
+    SolveError,
+    SteadyStateError,
+    DecompositionError,
+    DecisionRuleError,
+    SecondOrderError,
+)
+from .._ckernels.core._solve_errors import SolveStatus
 
 __all__ = [
     "ModelConfig",
@@ -24,4 +32,10 @@ __all__ = [
     "parse_config",
     "compile_model",
     "solve_model",
+    "SolveStatus",
+    "SolveError",
+    "SteadyStateError",
+    "DecompositionError",
+    "DecisionRuleError",
+    "SecondOrderError",
 ]
