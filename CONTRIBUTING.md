@@ -7,34 +7,33 @@
 On this page, we will outline the contribution process and go through what a contribution can look like in several different forms. In short, the contribution process usually follows these steps:
 
 1. Open an issue (or find an existing one)
-2. Branch from `main`
-3. Set up your environment
-4. Install pre-commit hooks
-5. Make your changes and add tests if necessary
-6. Run tests locally
-7. Write documentation if necessary
-8. Open a pull request and link the issue
+2. Set up your environment
+3. Branch from `main`
+4. Make your changes and add tests if necessary
+5. Run tests locally
+6. Write documentation if necessary
+7. Open a pull request and link the issue
 
 ## Reporting a bug
 
 Bug report submissions end up as issues in the [GitHub repository](https://github.com/SymbolicDSGE/SymbolicDSGE).
-You can use the "Bug Report" issue template within the repository, or use the bug report card in the [Contact](./contact.md) page to redirect you to the issue template.
+You can open one with the [Bug report](https://github.com/SymbolicDSGE/SymbolicDSGE/issues/new?template=bug_report.md) issue template.
 
 Even if you're unsure whether you found a bug in the project, it's always better to report it so we can investigate.
 
-Familiarity with the project code is not essential to filing an informative bug report, it's very helpful to include the exact method call that produced the error (in a reproducible way when possible), and the error message that was produced.
+Familiarity with the project code is not essential to filing an informative bug report. The most useful details are the exact method call that produced the error (reproducible when possible) and the error message it produced.
 
-## Feature Requests
+## Feature requests
 
-Similar to bug reports, feature requests also end up as issues in the repository and templates are available both directly in the repository and through the "Contact" page.
+Similar to bug reports, feature requests also end up as issues in the repository. You can open one with the [Feature request](https://github.com/SymbolicDSGE/SymbolicDSGE/issues/new?template=feature_request.md) issue template.
 
-Feature requests are a very broad category and can include a simple method that you think is useful to an entirely new module.
+Feature requests are a very broad category. Anything from a simple method you think is useful to an entirely new module can be a feature request.
 It's generally preferable to fill out a feature request form as soon as you have a concrete idea of the feature; we can then discuss, improve, and adapt the feature to the project's structure and direction.
 
 Of course, you can also make a fresh branch and submit your feature as a pull request. However, we can't guarantee that the feature will be merged.
 Therefore, a discussion upfront is always recommended even if you want to handle the implementation completely on your own.
 
-## Code Contributions
+## Code contributions
 
 Code contributions are also welcome, especially compared to what you might see in larger OSS projects.
 However, contributing code does mean that some conventions of the repository should be followed.
@@ -42,7 +41,8 @@ However, contributing code does mean that some conventions of the repository sho
 First and foremost, all code contributions should be made through pull requests.
 The `main` branch is the base branch for contributions and should be used as the starting point for your branch.
 
-> __Code Style__
+> [!NOTE]
+> __Code style__
 >
 > We do not follow a strict repository-wide style guideline, but we do use `black` to format our code and `mypy` to type check it.
 > The only "requirement" that isn't automatically applied is the use of type hints.
@@ -52,27 +52,23 @@ The `main` branch is the base branch for contributions and should be used as the
 
 ### Setting up your environment
 
-The project uses `uv` to manage the environment and dependencies. A `uv.lock` file and `pyproject.toml` are included in the repository for easy setup.
-
-You want to make sure that you install the `dev` dependency group, which bundles the testing, linting, and formatting dependencies alongside some Jupyter notebook dependencies.
-
-If you don't have `uv` installed, run the following commands in the terminal to install it:
+The project uses `uv` to manage the environment and dependencies. A `uv.lock` file and `pyproject.toml` are included in the repository for easy setup. If you don't have `uv` installed, run the following commands in the terminal to install it:
 
 ```bash
 pip install pipx  # `uv` suggests using `pipx` for installation, but you can also use `pip` if you prefer.
 pipx install uv
 ```
 
-To quickly set up your environment, you can use one of the following commands in the terminal:
+When installing the project dependencies, you want to make sure that you install the `dev` dependency group. It bundles testing, linting, and formatting dependencies. Additionally, the `jupyter` dependency group will supply the necessary packages for executing the notebooks in the repository. To quickly set up your environment, you can use the following command in the terminal:
 
 ```bash
 uv sync --all-extras --all-groups # installs all optional dependencies and groups, including the `dev` group
-uv sync --group dev # installs only the `dev` group
 ```
 
-These commands will create a virtual environment, install the correct Python version, and resolve all dependencies.
+> [!TIP]
+> Syncing can build the project. Run the toolchain check described in [Building the project](#building-the-project) before your first sync.
 
-If your IDE/editor does not automatically detect the environment, you can run:
+This command will create a virtual environment, install the correct Python version, and resolve all dependencies. If your IDE/editor does not automatically detect the environment, you can run:
 
 ```bash
 source .venv/bin/activate # Linux/macOS
@@ -81,64 +77,64 @@ source .venv/bin/activate # Linux/macOS
 
 to point your shell towards the correct environment.
 
+### Building the project
+
+SymbolicDSGE uses `setup.py` to build the project. `uv` will automatically attempt to build when you first sync. Note that this might fail due to specific toolchain expectations of SymbolicDSGE. The build process will raise informative errors with install command suggestions when it can't find some tools or libraries. Specifically, `clang-cl` (LLVM) is required on Windows and macOS also uses `brew` LLVM instead of the system `clang`. You can check if you have a compatible and discoverable toolchain by running the following command:
+
+```bash
+uv run --no-project python -m toolchain  # through uv
+python -m toolchain  # directly
+```
+
+The above command does not require any dependencies beyond Python itself and will report all issues instead of failing at the first one. With a compatible toolchain, you can build the project locally using:
+
+```bash
+uv run setup.py build_ext --inplace --force
+```
+
+Adding `--force` makes `setup.py` rebuild even if it can't detect a change in the source files. For SymbolicDSGE many source level changes do not make it into the detection logic and `--force` is a practical necessity.
+
 ### Pre-commit checks
 
-We ship a pre-commit stack that focuses on formatting, linting, and protecting the developer's secrets.
-It is strongly recommended to make use of the hooks by running the following command in the terminal:
+We ship a pre-commit stack that focuses on formatting, linting, and type checking. It is strongly recommended to make use of the hooks by running the following command in the terminal:
 
 ```bash
 uv run pre-commit install
 ```
 
-The command installs a hook sequence that will:
+The installed hook sequence will include the following checks:
 
 - Format your code with `black`
 - Run a type check with `mypy`
+- Run `cython-lint` on all Cython files
+- Fix Cython quote markers to use double quotes
+- Check that all files carry SPDX license headers and/or REUSE associations
 - Fix EOF trailing newlines
 - Fix whitespace issues
 
 This sequence will run on every commit and commits will fail if any of the checks fail.
-`black`, EOF, and whitespace issues will be automatically fixed after the initial failure.
+`black`, Cython quotes, EOF, and whitespace issues will be automatically fixed after the initial failure.
 
-### Keeping secrets in your local environment
+### Native code contributions
 
-SymbolicDSGE has a `FRED` module that allows users to pull data from St. Louis Fed's FRED API. `.env` files in the repo root will be ignored by git, you can create one to store your API key.
+SymbolicDSGE maintains a native C + Cython backend handling numerical kernels. The routines are implemented in C, while Cython handles orchestration and memory management. Specifically, there's one strict convention of SymbolicDSGE's C code: __No allocations are made in C__. We primarily use `numpy` as an allocator and pass the allocated buffers to C as pointers. Scratch buffers also come from `numpy` and we use the `arena_size` type to have C functions communicate their scratch requirements to the Cython side.
+
+Following this pattern, buffer lifecycles and allocation error handling are completely abstracted away from C. Apart from indexing bugs, a mistake in size specifications is the only way to cause an over/under-allocation related bug in C.
+
+Conventions and guidelines of native code are also documented separately in more detail. Make sure to read [`./SymbolicDSGE/_ckernels/README.md`](./SymbolicDSGE/_ckernels/README.md) for more information if you plan to contribute to the native codebase.
 
 ### Tests
 
-We ship a testing suite with `pytest` located in the `./tests` directory.
-The complete test suite is run on ever pull request, but you can also locally ensure that the suite is passing.
+We ship a test suite with `pytest` located in the `./tests` directory.
+The complete test suite is run on every pull request, but you can also locally ensure that the suite is passing.
 
-As you add new code, some pre-existing tests may naturally become outdated or obsolete. In such cases, mention it in the pull request and we can decide whether the tests should be updated as part of the PR.
+As you add/change code, some pre-existing tests may naturally become outdated or obsolete. In such cases, mention it in the pull request and we can decide whether the tests should be updated as part of the PR.
 
 If you're adding uncovered code, you should also add tests alongside the code contribution.
 We use the `pytest-cov` plugin to track test coverage and you can run the test stack with the following command to see how much of your code is covered:
 
 ```bash
-uv run pytest <optional:your-test-file> --cov
+uv run pytest -n auto --cov=SymbolicDSGE.path.to.module --cov-report=term-missing
 ```
 
-### Performance critical code
-
-SymbolicDSGE, being a dynamic modeling library, has multiple hot paths that require careful planning and optimization.
-We used to rely on `numba` to JIT compile the numeric kernels.
-However, hundreds of JIT compiled functions create a serious runtime cost with the initial warm-up process.
-Therefore, a native C + Cython setup is now being adopted with most numeric kernels being ported.
-`numba` kernels still live in the library today as parity test targets for the still young C kernels.
-However, the long-term target is to remove all JIT fallbacks to AOT kernels, making `numba` stay only for truly dynamic codegen tasks.
-
-If you're contributing to a hot path, you should inspect the surrounding code to understand how `numba` and/or C/Cython is being utilized.
-As a general rules of thumb for both compilation paths are listed below. However, if you're not confident in your knowledge of `numba`, C, or Cython, you are also welcome to write the logic in pure python and ask for help and/or someone to refactor it into compilable code.
-
-__Numba rules of thumb:__
- -  Sticking to `numpy` types and avoiding Python objects in compiled functions will ensure your code can compile.
- -  `numba` ultimately produces machine-code through `llvm-lite`. Patterns that would be slow in any other AOT compiled code (such as assignments per loop iteration) will remain slow in numba.
- -  Type hints of function signatures are disregarded when `numba` compiles a function. Instead the types of given arguments are used. Therefore, examples like failing tolerance tests due to accidental `float32` inputs can occur with no errors raised.
-
-__C and Cython rules of thumb:__
-- `SymbolicDSGE` structures its native code such that all allocations are made inside Cython and passed to C as pointers. This ensures that no python object and memory allocation needs to be managed in C.
-- To let Cython handle all allocation tasks, C functions use output buffers passed as pointers, while intermediate helpers can return non-void, the boundary is expected to write-into some container rather than returning results.
-- Cython-side ensures any buffer passed to a C function is C-contiguous. For functions that can take array slices and other non-contiguous views, a recast via `np.ascontiguousarray` is therefore necessary before the C side is invoked.
-- C receives all array inputs as row-major 1D buffers and the outputs are written with the same structure. Reshaping is not done inside C.
-- C code primarily uses `<math.h>` only, with `<stdlib.h>` and `<float.h>` appearing rarely. Operations requiring heavy packages like `LAPACK` and `BLAS` already form the `numpy` backend, if raw C can't handle a case, we delegate it to `numpy`.
-- All types in the C-side are bit exact and OS agnostic. We mainly use the type aliases `f64` and `i64`, producing 64-bit floats and signed integers.
+`--cov` will run coverage for the specified module, and `--cov-report=term-missing` will print the uncovered lines per selected file to the terminal.
